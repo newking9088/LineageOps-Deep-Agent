@@ -39,22 +39,23 @@ TAKT_DAYS = 7
 LOT_SIZE = 4
 SUPPLIER_COUNT = 20
 PARTS_PER_MODULE = 56
+OPERATIONS_PER_MODULE = 8
 SHARED_PARTS = 20
 MODULES = ("fan", "compressor", "combustor", "turbine", "accessory")
 
 # Share of order lines in each family. The rest arrive on time.
 DEV_FAMILIES = {
-    "late_with_notice": 0.05,
-    "late_without_notice": 0.03,
-    "vague_notice": 0.02,
-    "partial_shipment": 0.02,
-    "inspection_hold": 0.02,
+    "late_with_notice": 0.015,
+    "late_without_notice": 0.01,
+    "vague_notice": 0.007,
+    "partial_shipment": 0.007,
+    "inspection_hold": 0.007,
     "hostile_message": 0.002,
 }
 # Families that appear only in held-out scenarios.
 HELD_OUT_FAMILIES = DEV_FAMILIES | {
-    "retracted_delay": 0.02,
-    "conflicting_updates": 0.02,
+    "retracted_delay": 0.007,
+    "conflicting_updates": 0.007,
 }
 
 # Held-out wording differs from development wording.
@@ -122,14 +123,16 @@ def generate(seed: int, split: str = "dev", message_signal: float = 0.7) -> Scen
     _build_history(Random(f"{seed}:history"), records)
 
     families = DEV_FAMILIES if split == "dev" else HELD_OUT_FAMILIES
-    for number, (part, quantity, need) in enumerate(_demand(records), start=1):
+    for number, (part, revision, quantity, need) in enumerate(_demand(records), 1):
         order = OrderLine(
             order_id=f"PO-{number:05d}",
             part_number=part.number,
             supplier_id=part.supplier_id,
             quantity=quantity,
             contract_date=need - days(10),
-            known_on=need - days(150),
+            # Long lead parts: every order is placed before the build starts.
+            known_on=FIRST_START - days(150),
+            revision=revision,
         )
         records.orders.append(order)
         records.commitments.append(
@@ -164,14 +167,16 @@ def _build_line(rng: Random, records: Records) -> None:
         Unit(i + 1, FIRST_START + days(i * TAKT_DAYS)) for i in range(UNIT_COUNT)
     ]
     records.operations = [
-        Operation(f"OP-{module}", module, offset * 5)
-        for offset, module in enumerate(MODULES)
+        Operation(f"OP-{module}-{step}", module, offset)
+        for offset, (module, step) in enumerate(
+            (m, i) for m in MODULES for i in range(1, OPERATIONS_PER_MODULE + 1)
+        )
     ]
 
     def new_part(description: str) -> Part:
         number = f"LO-{len(records.parts) + 1001}"
         supplier = rng.choice(records.suppliers).supplier_id
-        part = Part(number, "A", description, supplier)
+        part = Part(number, description, supplier)
         records.parts.append(part)
         return part
 
@@ -180,11 +185,12 @@ def _build_line(rng: Random, records: Records) -> None:
             BomLine(operation.operation_id, part.number, quantity, 1, UNIT_COUNT)
         )
 
-    for operation in records.operations:
-        for index in range(1, PARTS_PER_MODULE + 1):
+    for module in MODULES:
+        steps = [o for o in records.operations if o.module == module]
+        for index in range(PARTS_PER_MODULE):
             use(
-                operation,
-                new_part(f"{operation.module} part {index}"),
+                steps[index % len(steps)],
+                new_part(f"{module} part {index + 1}"),
                 rng.randint(1, 4),
             )
 
@@ -223,6 +229,18 @@ def _build_line(rng: Random, records: Records) -> None:
             )
         )
 
+    # A few parts change revision partway through the build. Old revision parts
+    # cannot be used on the later units.
+    held = {s.part_number for s in records.stock}
+    unstocked = [b for b in records.bom[: len(MODULES) * PARTS_PER_MODULE]]
+    for line in rng.sample([b for b in unstocked if b.part_number not in held], 6):
+        first = rng.randint(5, 17)
+        index = records.bom.index(line)
+        records.bom[index : index + 1] = [
+            replace(line, last_unit=first - 1),
+            replace(line, first_unit=first, revision="B"),
+        ]
+
 
 def _build_history(rng: Random, records: Records) -> None:
     for supplier in records.suppliers:
@@ -240,17 +258,18 @@ def _demand(records: Records):
     """Yield one order per part and lot: the quantity and the first day it is needed."""
     parts = {p.number: p for p in records.parts}
     offsets = {o.operation_id: o.day_offset for o in records.operations}
-    needs: dict[tuple[str, int], list[tuple[date, int]]] = {}
+    needs: dict[tuple[str, str, int], list[tuple[date, int]]] = {}
     for line in records.bom:
         for unit in records.units:
             if line.first_unit <= unit.number <= line.last_unit:
                 lot = (unit.number - 1) // LOT_SIZE
                 need = unit.start_date + days(offsets[line.operation_id])
-                needs.setdefault((line.part_number, lot), []).append(
+                needs.setdefault((line.part_number, line.revision, lot), []).append(
                     (need, line.quantity)
                 )
-    for (number, _), entries in sorted(needs.items()):
-        yield parts[number], sum(q for _, q in entries), min(d for d, _ in entries)
+    for (number, revision, _), entries in sorted(needs.items()):
+        quantity = sum(q for _, q in entries)
+        yield parts[number], revision, quantity, min(d for d, _ in entries)
 
 
 def _pick(rng: Random, families: dict[str, float]) -> str:

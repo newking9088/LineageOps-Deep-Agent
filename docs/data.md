@@ -17,7 +17,11 @@ Git ignores `data/`.
 
 ## What is in it
 
-One commercial engine assembly with five modules, one operation for each module, and 24 units started a week apart. Each part has one order line for every four units, due 10 days before the first of them needs it. Some parts are used by two operations, and some have a substitute approved for later units only.
+One commercial engine assembly with five modules, eight operations in each module, and 24 units started a week apart. Each part has one order line for every four units, due 10 days before the first of them needs it. All orders are placed 150 days before the first unit starts.
+
+Some parts are used by two operations. Some have a substitute approved for later units only, and six change revision partway through the build.
+
+About 5% of order lines in development, and 6% in held-out scenarios, fall in a problem family. With these shares, roughly a fifth to a quarter of operations stop.
 
 | Folder | Content | Who may read it |
 |---|---|---|
@@ -28,7 +32,7 @@ Receipts, holds, and releases reach the system zero to two days after they happe
 
 `records/` holds the whole timeline, including receipts that have not happened yet. `Records.as_of(day)` returns only what was known by a given day. Give an approach that, never the folder.
 
-`truth/` does not list which operations stop. The planning engine will work that out from the real delivery dates, and hand-worked cases will check it ([issue #16](../../../issues/16)).
+`truth/` does not list which operations stop. The [planning engine](planning.md) works that out from the real delivery dates, and hand-worked cases check it.
 
 ## Scenario families
 
@@ -50,4 +54,5 @@ A late line is not always a shortage, because stock can cover it.
 
 - The shares of each family are chosen, not measured from any factory.
 - Held-out wording and families are written by the same author as the development ones.
+- The shares were lowered until most operations could start, so that alerts can be told apart.
 - The line has no resequencing, scrap, rework, or changes to demand.

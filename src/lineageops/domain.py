@@ -17,7 +17,6 @@ class Supplier:
 @dataclass(frozen=True)
 class Part:
     number: str
-    revision: str
     description: str
     supplier_id: str
 
@@ -31,6 +30,7 @@ class BomLine:
     quantity: int
     first_unit: int
     last_unit: int
+    revision: str = "A"
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,7 @@ class Alternate:
 class Stock:
     part_number: str
     quantity: int
+    revision: str = "A"
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ class Reservation:
     unit: int
     operation_id: str
     quantity: int
+    revision: str = "A"
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ class OrderLine:
     quantity: int
     contract_date: date
     known_on: date
+    revision: str = "A"
 
 
 @dataclass(frozen=True)
