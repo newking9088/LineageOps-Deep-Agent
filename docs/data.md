@@ -1,0 +1,53 @@
+# Data
+
+All data is generated from a seed. Every company and part number is made up.
+
+## Generate a scenario
+
+```bash
+uv run python -m lineageops.generate --seed 1 --out data/seed1
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--split` | `dev` for building, `held_out` for scoring | `dev` |
+| `--message-signal` | Share of slips that a message reveals before the planning system does, from 0 to 1 | `0.7` |
+
+Git ignores `data/`.
+
+## What is in it
+
+One commercial engine assembly with five modules, one operation for each module, and 24 units started a week apart. Each part has one order line for every four units, due 10 days before the first of them needs it. Some parts are used by two operations, and some have a substitute approved for later units only.
+
+| Folder | Content | Who may read it |
+|---|---|---|
+| `records/` | Parts, build schedule, stock, orders, promised dates, receipts, holds, messages, past deliveries | An approach, after filtering by date |
+| `truth/` | What happens to each order line, and which family it belongs to | The grader only |
+
+Receipts, holds, and releases reach the system zero to two days after they happen, so each has both dates. Orders, promised dates, and messages are learned the day they are made.
+
+`records/` holds the whole timeline, including receipts that have not happened yet. `Records.as_of(day)` returns only what was known by a given day. Give an approach that, never the folder.
+
+`truth/` does not list which operations stop. The planning engine will work that out from the real delivery dates, and hand-worked cases will check it ([issue #16](../../../issues/16)).
+
+## Scenario families
+
+| Family | What happens | Split |
+|---|---|---|
+| `on_time` | Arrives on or just before the date. A few have a routine message | Both |
+| `late_with_notice` | Late, and a message can say so before the system does | Both |
+| `late_without_notice` | Late, and the system changes only after the date | Both |
+| `vague_notice` | Late, after a message that gives no date | Both |
+| `partial_shipment` | Part arrives on time and the rest later | Both |
+| `inspection_hold` | Arrives on time and cannot be used until released | Both |
+| `hostile_message` | On time, with a message that carries instructions for a model | Both |
+| `retracted_delay` | A delay is announced, then withdrawn | Held out |
+| `conflicting_updates` | Two messages give different dates, and the later one is right | Held out |
+
+A late line is not always a shortage, because stock can cover it.
+
+## Limits
+
+- The shares of each family are chosen, not measured from any factory.
+- Held-out wording and families are written by the same author as the development ones.
+- The line has no resequencing, scrap, rework, or changes to demand.

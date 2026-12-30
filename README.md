@@ -2,7 +2,7 @@
 
 An early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it.
 
-None of that is built yet. The [open issues](../../issues) list the plan.
+Only the [data generator](docs/data.md) is built. The [open issues](../../issues) list the rest of the plan.
 
 ## The problem
 
@@ -49,6 +49,7 @@ Use only public or made-up data.
 ## More
 
 - [Proposal](docs/proposal.md)
+- [Data](docs/data.md)
 - [How results are judged](docs/evaluation.md)
 - [Contributing](CONTRIBUTING.md)
 - [How I run this repository](docs/how-i-work.md)
