@@ -5,6 +5,7 @@ the authority.
 """
 
 import json
+import threading
 from pathlib import Path
 
 # US dollars per million tokens: input, output. Read from OpenAI's pricing page on
@@ -22,6 +23,7 @@ class Budget:
             raise ValueError(f"no price for {model!r}, so the cap cannot be applied")
         self.path = path
         self.limit = limit
+        self.lock = threading.Lock()
         self.input_price, self.output_price = PRICES[model]
 
     @property
@@ -45,7 +47,11 @@ class Budget:
 
     def add(self, input_tokens: int, output_tokens: int) -> float:
         cost = self.cost(input_tokens, output_tokens)
-        total = self.spent + cost
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"spent_usd": total}), encoding="utf-8")
+        with self.lock:
+            total = self.spent + cost
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            # Replaced in one step, so a reader never sees a half-written file.
+            part = self.path.with_suffix(".tmp")
+            part.write_text(json.dumps({"spent_usd": total}), encoding="utf-8")
+            part.replace(self.path)
         return cost

@@ -48,6 +48,8 @@ class Extractor:
         self.budget = budget
         self.cache = cache
         self.calls = 0
+        self.cost_usd = 0.0
+        """What the answers used cost when they were first paid for."""
 
     def read(self, message: Message, order: OrderLine) -> Reading:
         text = prompt(message, order)
@@ -55,17 +57,22 @@ class Extractor:
         request = f"{MODEL}\n{SYSTEM}\n{asked}\n{text}"
         key = hashlib.sha256(request.encode()).hexdigest()
         saved = self.cache / f"{key}.json"
+        paid = saved.with_suffix(".cost")
         if saved.exists():
+            if paid.exists():
+                self.cost_usd += float(paid.read_text(encoding="utf-8"))
             return Reading.model_validate_json(saved.read_text(encoding="utf-8"))
         # Three characters a token overstates the input, which is the safe side.
         self.budget.check(len(SYSTEM + text) // 3 + 500, MAX_OUTPUT_TOKENS)
         answer = self.model.invoke([("system", SYSTEM), ("human", text)])
         self.calls += 1
         usage = answer["raw"].usage_metadata
-        self.budget.add(usage["input_tokens"], usage["output_tokens"])
+        cost = self.budget.add(usage["input_tokens"], usage["output_tokens"])
+        self.cost_usd += cost
         if answer["parsed"] is None:
             raise Unsupported("the model returned no readable answer")
         self.cache.mkdir(parents=True, exist_ok=True)
+        paid.write_text(str(cost), encoding="utf-8")
         saved.write_text(answer["parsed"].model_dump_json(), encoding="utf-8")
         return answer["parsed"]
 
