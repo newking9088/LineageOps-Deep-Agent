@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- Claim extraction from supplier messages, with a check against the quoted text and a spending cap.
 - A forecast of when an order will arrive, with a range, and a command that scores it.
 - A calculation of which operations cannot start, and which substitutes could cover them.
 - A generator for an invented assembly line, its supplier messages, and a separate answer key.
