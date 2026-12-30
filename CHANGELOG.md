@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- A calculation of which operations cannot start, and which substitutes could cover them.
 - A generator for an invented assembly line, its supplier messages, and a separate answer key.
 - A new direction: early warning for parts shortages on an assembly line, with a proposal and evaluation rules.
 - An MIT license.
