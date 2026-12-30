@@ -1,0 +1,51 @@
+"""A spending cap on model calls, kept across runs.
+
+The total is an estimate from token counts and list prices. The provider's bill is
+the authority.
+"""
+
+import json
+from pathlib import Path
+
+# US dollars per million tokens: input, output. Read from OpenAI's pricing page on
+# December 30, 2026. Input uses the cache write price, the higher input price.
+PRICES = {"gpt-6-luna": (0.125, 0.50)}
+
+
+class OverBudget(RuntimeError):
+    pass
+
+
+class Budget:
+    def __init__(self, path: Path, limit: float, model: str):
+        if model not in PRICES:
+            raise ValueError(f"no price for {model!r}, so the cap cannot be applied")
+        self.path = path
+        self.limit = limit
+        self.input_price, self.output_price = PRICES[model]
+
+    @property
+    def spent(self) -> float:
+        if not self.path.exists():
+            return 0.0
+        return json.loads(self.path.read_text(encoding="utf-8"))["spent_usd"]
+
+    def cost(self, input_tokens: int, output_tokens: int) -> float:
+        total = input_tokens * self.input_price + output_tokens * self.output_price
+        return total / 1_000_000
+
+    def check(self, input_tokens: int, output_tokens: int) -> None:
+        """Refuse a call whose largest possible cost would pass the cap."""
+        worst = self.cost(input_tokens, output_tokens)
+        if self.spent + worst > self.limit:
+            raise OverBudget(
+                f"${self.spent:.4f} spent of ${self.limit:.2f}; "
+                f"the next call could cost ${worst:.4f}"
+            )
+
+    def add(self, input_tokens: int, output_tokens: int) -> float:
+        cost = self.cost(input_tokens, output_tokens)
+        total = self.spent + cost
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"spent_usd": total}), encoding="utf-8")
+        return cost

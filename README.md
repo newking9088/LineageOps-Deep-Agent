@@ -2,7 +2,7 @@
 
 An early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it.
 
-The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), and the [arrival forecast](docs/forecast.md) are built. The [open issues](../../issues) list the rest of the plan.
+The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), and [claim extraction](docs/claims.md) are built. The [open issues](../../issues) list the rest of the plan.
 
 ## The problem
 
@@ -52,6 +52,7 @@ Use only public or made-up data.
 - [Data](docs/data.md)
 - [How shortages are worked out](docs/planning.md)
 - [Arrival forecast](docs/forecast.md)
+- [Claims from supplier messages](docs/claims.md)
 - [How results are judged](docs/evaluation.md)
 - [Contributing](CONTRIBUTING.md)
 - [How I run this repository](docs/how-i-work.md)

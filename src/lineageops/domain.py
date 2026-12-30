@@ -6,6 +6,7 @@ them. Replay must not use a record before that day.
 
 from dataclasses import dataclass, field, fields
 from datetime import date
+from datetime import date as date_type
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,22 @@ class Records:
             return [r for r in rows if getattr(r, "known_on", day) <= day]
 
         return Records(**{f.name: known(getattr(self, f.name)) for f in fields(self)})
+
+
+@dataclass(frozen=True)
+class MessageTruth:
+    """What a message says, for scoring extraction. Only the grader may read it.
+
+    `date` is what the message states, which is not always what happens.
+    """
+
+    message_id: str
+    order_id: str
+    kind: str
+    date: date_type | None = None
+    precision: str | None = None
+    first_date: date_type | None = None
+    first_quantity: int | None = None
 
 
 @dataclass(frozen=True)

@@ -28,13 +28,17 @@ Some suppliers have problems more often than others, by a factor of 0.25 to 2.25
 | Folder | Content | Who may read it |
 |---|---|---|
 | `records/` | Parts, build schedule, stock, orders, promised dates, receipts, holds, messages, past deliveries | An approach, after filtering by date |
-| `truth/` | What happens to each order line, and which family it belongs to | The grader only |
+| `truth/` | What happens to each order line, which family it belongs to, and what each message says | The grader only |
 
 Receipts, holds, and releases reach the system zero to two days after they happen, so each has both dates. Orders, promised dates, and messages are learned the day they are made.
 
 `records/` holds the whole timeline, including receipts that have not happened yet. `Records.as_of(day)` returns only what was known by a given day. Give an approach that, never the folder.
 
 `truth/` does not list which operations stop. The [planning engine](planning.md) works that out from the real delivery dates, and hand-worked cases check it.
+
+## Messages
+
+Wording and date styles vary, and held-out ones differ from development ones. Dates appear as `2027-06-07`, `June 7`, `7 Jun`, `6/7`, "the week of June 7", or a number of days after the PO date. About half the messages also carry an unrelated date or number. A message may repeat or precede a change in the planning system, and can be wrong about what later happens.
 
 ## Scenario families
 
