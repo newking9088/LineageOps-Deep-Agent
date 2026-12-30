@@ -50,14 +50,23 @@ def quantile(values: list[int], share: float) -> int:
     return values[max(0, math.ceil(share * len(values)) - 1)]
 
 
-def predict(model: Model, order: OrderLine, promised: date, day: date) -> Forecast:
-    """Forecast an order that has not arrived by the end of `day`."""
+def possible_slips(
+    model: Model, order: OrderLine, promised: date, day: date
+) -> tuple[list[int], str, int]:
+    """Past slips that can still happen, their basis, and the sample they came from."""
     slips = model.by_supplier.get(order.supplier_id, [])
     basis = "supplier"
     if len(slips) < MIN_HISTORY:
         slips, basis = model.pooled, "all suppliers"
     earliest = day + timedelta(days=1)
     possible = [s for s in slips if promised + timedelta(days=s) >= earliest]
+    return possible, basis, len(slips)
+
+
+def predict(model: Model, order: OrderLine, promised: date, day: date) -> Forecast:
+    """Forecast an order that has not arrived by the end of `day`."""
+    earliest = day + timedelta(days=1)
+    possible, basis, sample_size = possible_slips(model, order, promised, day)
     if not possible:
         late = 1.0 if earliest > order.contract_date else 0.0
         return Forecast(order.order_id, earliest, earliest, earliest, late, "none", 0)
@@ -73,5 +82,5 @@ def predict(model: Model, order: OrderLine, promised: date, day: date) -> Foreca
         high=at(HIGH),
         late_probability=late / len(possible),
         basis=basis,
-        sample_size=len(slips),
+        sample_size=sample_size,
     )
