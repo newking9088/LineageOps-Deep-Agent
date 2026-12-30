@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lineageops"]
+
+[project]
+name = "lineageops"
+version = "0.1.0"
+description = "Maintenance decision assistant with traceable answers and human approval"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff>=0.15.17"]
+
+[tool.ruff]
+lint.select = ["E", "F", "I", "UP"]

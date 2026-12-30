@@ -11,7 +11,7 @@ Each change should be traceable from the reason for it to the release that shipp
 | Milestone | The release it ships in | `v0.1.0` |
 | Branch | The issue number and a short name | `1-set-up-workflow` |
 | Pull request | One change, linked with `Closes #<number>` | `Closes #1` |
-| Tag and release | `vX.Y.Z`, matching `python/pyproject.toml` | `v0.1.0` |
+| Tag and release | `vX.Y.Z`, matching `pyproject.toml` | `v0.1.0` |
 
 ## From issue to release
 

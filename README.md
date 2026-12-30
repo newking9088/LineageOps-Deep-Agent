@@ -4,11 +4,13 @@ A maintenance decision assistant for turbofan engines. It is meant to predict re
 
 None of that is built yet. The [open issues](../../issues) list the plan.
 
-## What is here now
+## Set up
 
-The code in `python/`, `typescript/`, `thinkific/`, and `agent-chat-ui/` is the starting point, copied from LangChain Academy's [Deep Agents course](https://github.com/langchain-ai/lca-deepagents). It is not original work. See [decision 0001](docs/decisions/0001-start-from-course-code.md).
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13.
 
-To set it up, follow [python/README.md](python/README.md).
+```bash
+uv sync
+```
 
 ## Data
 
@@ -20,3 +22,7 @@ Use only public or made-up data.
 - [How I run this repository](docs/how-i-work.md)
 - [Changelog](CHANGELOG.md)
 - [Security policy](SECURITY.md)
+
+## References
+
+- LangChain Academy, [Deep Agents](https://academy.langchain.com/courses/foundation-introduction-to-deepagents)
