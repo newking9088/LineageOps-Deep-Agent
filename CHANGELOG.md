@@ -6,4 +6,5 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- An MIT license.
 - Issue and pull request templates, CI, a release workflow, and a contributing guide.
