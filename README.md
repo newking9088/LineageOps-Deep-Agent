@@ -1,8 +1,38 @@
 # LineageOps
 
-A maintenance decision assistant for turbofan engines. It is meant to predict remaining useful life, explain each prediction with cited public documents, and wait for a person to approve any work order.
+An early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it.
 
 None of that is built yet. The [open issues](../../issues) list the plan.
+
+## The problem
+
+One late part can block an assembly operation. A material manager has many open parts and must choose which to chase today. A supplier message can show a slip before the date in the planning system changes.
+
+## Background
+
+The Government Accountability Office (GAO) reported that in February 2025 there were more than 4,000 parts shortages in the final stage of the F-35 production line, twice the historical average ([GAO-25-107632](https://files.gao.gov/reports/GAO-25-107632/index.html)). Delivery dates for the first ten Virginia-class Block V submarines slipped by an average of about three years, and late material was one of several causes ([GAO-27-109418](https://www.gao.gov/assets/gao-27-109418.pdf)).
+
+These figures show that shortages matter. They do not show that this project solves them.
+
+## How it is meant to work
+
+1. Code computes which operations will be short, and what each change does to every unit.
+2. A model extracts claims from supplier messages.
+3. An agent investigates and drafts a recommendation.
+4. A person approves, edits, or rejects it.
+
+## Why it matters
+
+The project tests one question: does evidence in supplier messages improve warning time and recovery decisions, and does splitting the work among several agents add enough to justify its cost?
+
+Finding delays in vendor email is not new. Palantir [describes it for a food producer](https://www.palantir.com/assets/xrfr7uokpv1b/4rM2L8TANQGcPsLKOzdMJ0/6795f2b89327a87361743319836f0c42/AIPCon_Mar_-24_-_Bootcamp_One-Pager_-_Beyond_Meat.pdf), in its own account. LineageOps aims to be an open test that anyone can rerun. If the agents do not beat a simpler approach, the results will say so.
+
+## Limits
+
+- All data is made up. The project claims no savings.
+- It connects to no real business system.
+- It uses no military product, program, or employer data.
+- It is a personal project and speaks for no agency or company.
 
 ## Set up
 
@@ -18,6 +48,8 @@ Use only public or made-up data.
 
 ## More
 
+- [Proposal](docs/proposal.md)
+- [How results are judged](docs/evaluation.md)
 - [Contributing](CONTRIBUTING.md)
 - [How I run this repository](docs/how-i-work.md)
 - [Changelog](CHANGELOG.md)

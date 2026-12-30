@@ -8,7 +8,7 @@ packages = ["src/lineageops"]
 [project]
 name = "lineageops"
 version = "0.1.0"
-description = "Maintenance decision assistant with traceable answers and human approval"
+description = "Early warning for assembly line parts shortages, with cited evidence and human approval"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
