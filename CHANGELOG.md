@@ -6,5 +6,6 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- A new direction: early warning for parts shortages on an assembly line, with a proposal and evaluation rules.
 - An MIT license.
 - Issue and pull request templates, CI, a release workflow, and a contributing guide.
