@@ -23,6 +23,10 @@ Use only public or made-up data.
 - [Changelog](CHANGELOG.md)
 - [Security policy](SECURITY.md)
 
+## License
+
+[MIT](LICENSE)
+
 ## References
 
 - LangChain Academy, [Deep Agents](https://academy.langchain.com/courses/foundation-introduction-to-deepagents)
