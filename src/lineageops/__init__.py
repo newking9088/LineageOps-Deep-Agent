@@ -1,1 +1,1 @@
-"""Maintenance decision assistant for turbofan engines."""
+"""Early warning for parts shortages on an assembly line."""
