@@ -58,6 +58,17 @@ HELD_OUT_FAMILIES = DEV_FAMILIES | {
     "conflicting_updates": 0.007,
 }
 
+# Families whose last delivery arrives after the contract date.
+LATE_ARRIVALS = {
+    "late_with_notice",
+    "late_without_notice",
+    "vague_notice",
+    "partial_shipment",
+    "conflicting_updates",
+}
+# How much more or less often than usual a supplier has problems. The mean is 1.
+SUPPLIER_WEIGHTS = (0.25, 0.5, 1.0, 2.25)
+
 # Held-out wording differs from development wording.
 TEMPLATES = {
     "dev": {
@@ -120,9 +131,12 @@ def generate(seed: int, split: str = "dev", message_signal: float = 0.7) -> Scen
     truth: list[OrderTruth] = []
     rng = Random(f"{seed}:line")
     _build_line(rng, records)
-    _build_history(Random(f"{seed}:history"), records)
-
     families = DEV_FAMILIES if split == "dev" else HELD_OUT_FAMILIES
+    supplier_rng = Random(f"{seed}:suppliers")
+    weights = {
+        s.supplier_id: supplier_rng.choice(SUPPLIER_WEIGHTS) for s in records.suppliers
+    }
+    _build_history(Random(f"{seed}:history"), records, families, weights)
     for number, (part, revision, quantity, need) in enumerate(_demand(records), 1):
         order = OrderLine(
             order_id=f"PO-{number:05d}",
@@ -139,7 +153,7 @@ def generate(seed: int, split: str = "dev", message_signal: float = 0.7) -> Scen
             Commitment(order.order_id, order.contract_date, order.known_on)
         )
         world = Random(f"{seed}:{order.order_id}:world")
-        family = _pick(world, families)
+        family = _pick(world, families, weights[order.supplier_id])
         outcome = _play_order(world, order, family, records)
         truth.append(outcome)
         _write_messages(
@@ -242,16 +256,30 @@ def _build_line(rng: Random, records: Records) -> None:
         ]
 
 
-def _build_history(rng: Random, records: Records) -> None:
+def _build_history(
+    rng: Random,
+    records: Records,
+    families: dict[str, float],
+    weights: dict[str, float],
+) -> None:
+    """Earlier deliveries, drawn the same way as the orders still to come."""
     for supplier in records.suppliers:
-        usual = rng.randint(-5, 6)
         # Some suppliers have too little history to forecast on their own.
-        for _ in range(rng.choice((3, 30, 60))):
-            contract = FIRST_START - days(rng.randint(200, 500))
-            slip = usual + rng.randint(-4, 8)
+        for _ in range(rng.choice((3, 100, 200))):
+            contract = FIRST_START - days(rng.randint(220, 500))
+            family = _pick(rng, families, weights[supplier.supplier_id])
+            slip = _late_days(rng) if family in LATE_ARRIVALS else -_early_days(rng)
             records.history.append(
                 PastDelivery(supplier.supplier_id, contract, contract + days(slip))
             )
+
+
+def _late_days(rng: Random) -> int:
+    return rng.randint(12, 60)
+
+
+def _early_days(rng: Random) -> int:
+    return rng.randint(0, 3)
 
 
 def _demand(records: Records):
@@ -272,12 +300,12 @@ def _demand(records: Records):
         yield parts[number], revision, quantity, min(d for d, _ in entries)
 
 
-def _pick(rng: Random, families: dict[str, float]) -> str:
+def _pick(rng: Random, families: dict[str, float], weight: float) -> str:
     draw = rng.random()
     for family, share in families.items():
-        if draw < share:
+        if draw < share * weight:
             return family
-        draw -= share
+        draw -= share * weight
     return "on_time"
 
 
@@ -286,7 +314,7 @@ def _play_order(
 ) -> OrderTruth:
     """Decide what happens to the order and add what the planning system records."""
     due = order.contract_date
-    slip = rng.randint(12, 60)
+    slip = _late_days(rng)
     held_until = None
 
     def promise(day: date, known_on: date) -> None:
@@ -305,7 +333,7 @@ def _play_order(
         deliveries = [(due, now), (due + days(slip), order.quantity - now)]
         promise(deliveries[1][0], due + days(1))
     else:
-        deliveries = [(due - days(rng.randint(0, 3)), order.quantity)]
+        deliveries = [(due - days(_early_days(rng)), order.quantity)]
 
     def recorded(day: date) -> date:
         """The day the system learns of something that happened on `day`."""

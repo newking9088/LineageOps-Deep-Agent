@@ -21,7 +21,9 @@ One commercial engine assembly with five modules, eight operations in each modul
 
 Some parts are used by two operations. Some have a substitute approved for later units only, and six change revision partway through the build.
 
-About 5% of order lines in development, and 6% in held-out scenarios, fall in a problem family. With these shares, roughly a fifth to a quarter of operations stop.
+About 5% of order lines in development, and 6% in held-out scenarios, fall in a problem family. Across seeds 1 to 20, 13% to 34% of operations stop.
+
+Some suppliers have problems more often than others, by a factor of 0.25 to 2.25 around those shares. Past deliveries are drawn the same way, so a supplier's history says something about its orders. Some suppliers have only three past deliveries.
 
 | Folder | Content | Who may read it |
 |---|---|---|

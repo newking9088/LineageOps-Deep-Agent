@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- A forecast of when an order will arrive, with a range, and a command that scores it.
 - A calculation of which operations cannot start, and which substitutes could cover them.
 - A generator for an invented assembly line, its supplier messages, and a separate answer key.
 - A new direction: early warning for parts shortages on an assembly line, with a proposal and evaluation rules.
