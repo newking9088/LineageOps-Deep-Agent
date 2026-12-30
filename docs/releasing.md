@@ -1,6 +1,6 @@
 # Releasing
 
-The project uses [Semantic Versioning](https://semver.org/). The version lives in `python/pyproject.toml`.
+The project uses [Semantic Versioning](https://semver.org/). The version lives in `pyproject.toml`.
 
 | Change | Version before 1.0.0 |
 |---|---|
@@ -10,7 +10,7 @@ The project uses [Semantic Versioning](https://semver.org/). The version lives i
 ## Steps
 
 1. Create a branch.
-2. Set `version` in `python/pyproject.toml`, then run `uv lock` in `python/`.
+2. Set `version` in `pyproject.toml`, then run `uv lock`.
 3. In `CHANGELOG.md`, move the entries under `Unreleased` into a new section, `## [X.Y.Z] - YYYY-MM-DD`.
 4. Open a pull request, and merge it when CI passes.
 5. Tag the merged commit and push the tag:

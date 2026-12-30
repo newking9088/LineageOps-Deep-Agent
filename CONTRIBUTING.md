@@ -21,13 +21,12 @@ Use only public or made-up data, in code, issues, tests, and screenshots. Never 
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.14. To run the same checks as CI:
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13. To run the same checks as CI:
 
 ```bash
-cd python
 uv sync
-uv run ruff check env_utils.py models.py test_env_utils.py
-uv run python -m unittest test_env_utils -v
+uv run ruff check .
+uv run python -m unittest discover -s tests -v
 ```
 
 ## What a good change includes
