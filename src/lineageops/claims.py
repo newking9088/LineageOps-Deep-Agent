@@ -25,8 +25,9 @@ class Reading(BaseModel):
         description=(
             "new_date: a new arrival date. possible_delay: a risk with no date. "
             "split_delivery: part arrives first and the rest later. on_schedule: the "
-            "original date holds, including a withdrawn delay. none: no statement "
-            "about supply."
+            "order is fine or unchanged, however briefly that is said, including a "
+            "withdrawn delay. none: nothing about whether the order will arrive on "
+            "time."
         )
     )
     date: str | None = Field(
@@ -110,16 +111,16 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
             raise Unsupported(f"the evidence does not state {value}")
         return day
 
-    when = read(reading.date, reading.precision)
-    first = read(reading.first_date, None)
-    quantity = reading.first_quantity
+    # Other kinds carry no date, so whatever the model put there is dropped unread.
+    dated = reading.kind in ("new_date", "split_delivery")
+    when = read(reading.date, reading.precision) if dated else None
+    first = read(reading.first_date, None) if dated else None
+    quantity = reading.first_quantity if dated else None
     if quantity is not None:
         if not re.search(rf"(?<![\w/-]){quantity}(?![\w/-])", evidence):
             raise Unsupported(f"the evidence does not state quantity {quantity}")
-    if reading.kind in ("new_date", "split_delivery") and when is None:
+    if dated and when is None:
         raise Unsupported(f"{reading.kind} needs a date")
-    if reading.kind not in ("new_date", "split_delivery"):
-        when = first = quantity = None
     return Claim(
         message_id=message.message_id,
         order_id=order.order_id,

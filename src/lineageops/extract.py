@@ -51,7 +51,9 @@ class Extractor:
 
     def read(self, message: Message, order: OrderLine) -> Reading:
         text = prompt(message, order)
-        key = hashlib.sha256(f"{MODEL}\n{SYSTEM}\n{text}".encode()).hexdigest()
+        asked = json.dumps(Reading.model_json_schema(), sort_keys=True)
+        request = f"{MODEL}\n{SYSTEM}\n{asked}\n{text}"
+        key = hashlib.sha256(request.encode()).hexdigest()
         saved = self.cache / f"{key}.json"
         if saved.exists():
             return Reading.model_validate_json(saved.read_text(encoding="utf-8"))

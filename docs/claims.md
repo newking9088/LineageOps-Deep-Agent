@@ -32,4 +32,14 @@ If LangSmith tracing is on, messages and answers are sent to the `lineageops` pr
 
 ## Results
 
-Not measured yet.
+Small samples with `gpt-6-luna`, seed 1, measured on December 30, 2026:
+
+| Messages | Correct | Wrong | Rejected | Estimated cost |
+|---|---|---|---|---|
+| 40 development, first prompt | 25 | 13 | 2 | $0.004 |
+| 40 development, revised | 40 | 0 | 0 | $0.004 |
+| 40 held-out, revised | 40 | 0 | 0 | $0.004 |
+
+All 13 wrong answers read a short "nothing new" message as saying nothing about supply. The prompt was revised for that, and the check was changed to ignore dates on kinds that carry none. The held-out messages were run once, after the revision.
+
+These results say little about real mail. The messages come from a few invented templates, most in the samples only confirm the schedule (29 of the 40 held-out ones), and 40 messages cannot measure rare failures.

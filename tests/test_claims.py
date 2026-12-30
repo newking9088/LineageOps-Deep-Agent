@@ -65,6 +65,13 @@ class SupportTests(unittest.TestCase):
                 ORDER,
             )
 
+    def test_date_on_an_undated_kind_is_dropped(self):
+        text = "PO-1 is unchanged."
+        claim = accept(
+            reading("on_schedule", text, date="2027-06-01"), message(text), ORDER
+        )
+        self.assertIsNone(claim.date)
+
     def test_ways_of_writing_a_date(self):
         day = date(2027, 6, 7)
         for text in ("2027-06-07", "June 7", "7 Jun", "6/7", "6 days after the PO"):
