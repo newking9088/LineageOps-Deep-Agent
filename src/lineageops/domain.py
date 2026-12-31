@@ -146,6 +146,11 @@ class PastDelivery:
     received_date: date
     known_on: date | None = None
 
+    def __post_init__(self) -> None:
+        # Legacy history was observed on receipt; explicit ingestion lags remain valid.
+        if self.known_on is None:
+            object.__setattr__(self, "known_on", self.received_date)
+
 
 @dataclass
 class Records:
