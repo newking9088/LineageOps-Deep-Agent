@@ -111,6 +111,11 @@ def action_key(desk: EngineeringDesk, request: dict) -> str:
     return json.dumps([desk.name, request["kind"], *target])
 
 
+def printable(text: str) -> str:
+    """One line with nothing that can move the cursor or reorder what is shown."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
 class Actions:
     """Proposals and recorded actions, kept in one file.
 
@@ -205,6 +210,7 @@ class Actions:
         run: str = "",
     ) -> dict:
         """Save what the person will be shown. Repeating a call returns the first."""
+        reason = printable(reason)
         with self._transaction() as db:
             find = "SELECT * FROM proposals WHERE id=?"
             if not db.execute(find, (name,)).fetchone():
@@ -300,9 +306,16 @@ def read_decision(answer) -> tuple[bool, str]:
 
 
 def action_tools(
-    desk: EngineeringDesk, actions: Actions, claims: dict
+    desk: EngineeringDesk,
+    actions: Actions,
+    claims: dict,
+    reread: Callable[[], EngineeringDesk] | None = None,
 ) -> list[BaseTool]:
-    """The actions that this person may propose, and so approve."""
+    """The actions that this person may propose, and so approve.
+
+    `reread` loads the records again, so that approval is checked against what they
+    say then, not against what was loaded when the process started.
+    """
     person = caller_id(claims)
 
     def review(runtime: ToolRuntime, kind: str, target: dict, reason: str) -> dict:
@@ -338,7 +351,8 @@ def action_tools(
                 }
             )
             approved, note = read_decision(answer)
-            saved = actions.decide(desk, name, approved, person, note, thread)
+            current = reread() if reread and approved else desk
+            saved = actions.decide(current, name, approved, person, note, thread)
         result = {
             "status": saved["state"],
             "outcome": OUTCOMES[saved["state"]],

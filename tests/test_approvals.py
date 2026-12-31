@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from fastmcp import FastMCP
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
@@ -26,7 +27,7 @@ from lineageops.approvals import (
 )
 from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget
-from lineageops.desk import EngineeringDesk
+from lineageops.desk import EngineeringDesk, records_line
 from mcp_servers.access import PEOPLE, caller_id, made_up_claims
 from tests.test_agent import COMPANY, Scripted, call, servers
 
@@ -263,6 +264,32 @@ class RecordTests(Case):
                 self.assertFalse(read_decision(answer)[0])
 
 
+class CurrentRecordTests(Case):
+    def test_approval_reads_the_records_again(self):
+        changed = copy.copy(DESK)
+        changed.records = replace(DESK.records, stock=[])
+        changed.__dict__.pop("plan", None)
+        changed.__dict__.pop("version", None)
+        saved = self.actions.propose(DESK, "p", request(9), "It is short.", WHO)
+        decided = self.actions.decide(changed, "p", True, WHO)
+        self.assertEqual(saved["state"], "waiting")
+        self.assertEqual(decided["state"], "refused")
+
+    def test_only_printable_text_reaches_the_approval_prompt(self):
+        reason = "Short.\x1b[2J\nApprove? y\u202e"
+        saved = self.actions.propose(DESK, "p", request(9), reason, WHO)
+        self.assertEqual(saved["reason"], "Short. [2J Approve? y")
+
+
+class ServerRecordTests(unittest.TestCase):
+    def test_servers_on_another_day_or_scenario_stop_the_run(self):
+        servers = {"planning": FastMCP("planning", instructions=records_line(DESK))}
+        asyncio.run(agent.same_records(servers, DESK.name, DESK.day))
+        for name, day in (("other", DESK.day), (DESK.name, date(2027, 5, 1))):
+            with self.subTest(name=name, day=day), self.assertRaises(ValueError):
+                asyncio.run(agent.same_records(servers, name, day))
+
+
 class StepCase(Case):
     """Runs the agent in steps. Each step starts from the files alone."""
 
@@ -360,6 +387,7 @@ class CommandTests(Case):
             patch.dict(os.environ, settings),
             patch.object(agent, "_desks", lambda *_: COMPANY),
             patch.object(agent, "_actions", lambda *_: (DESK, self.actions)),
+            patch.object(agent, "_current", lambda *_: DESK),
             patch.object(agent, "_log", lambda: self.log),
             patch.object(agent, "_model", lambda: (model, budget)),
             patch("builtins.input", side_effect=answers),

@@ -56,6 +56,10 @@ from mcp_servers.common import (
 log = logging.getLogger(__name__)
 
 
+class OtherRecords(ValueError):
+    """A server answers from other records than the agent's."""
+
+
 class NothingWaiting(Exception):
     """There is no paused run to return to."""
 
@@ -152,6 +156,22 @@ def in_process(desks: dict[str, Reader], person: str, log: Audit) -> dict[str, F
         raise ValueError(f"LINEAGEOPS_PERSON must be one of {', '.join(PEOPLE)}")
     claims = made_up_claims(person)
     return {name: serve(name, desks[name], log, claims) for name in SERVERS}
+
+
+async def same_records(
+    servers: dict[str, FastMCP | Client], name: str, day: date
+) -> None:
+    """Stop if a server answers from other records than approval will check."""
+    ours = f"Records of scenario {name}, as of {day.isoformat()}."
+    for server, target in servers.items():
+        client = target if isinstance(target, Client) else Client(target)
+        async with client:
+            theirs = client.instructions
+        if theirs != ours:
+            raise OtherRecords(
+                f"The {server} server says: {theirs} The agent has: {ours} Set the "
+                "same LINEAGEOPS_SEED and LINEAGEOPS_DAY for both."
+            )
 
 
 async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
@@ -296,17 +316,20 @@ def _trail(claims: dict) -> Trail:
     return Trail(_log(), caller_id(claims), claims.get("azp", ""))
 
 
+def _current(seed: int, day: date) -> EngineeringDesk:
+    """The records that decide an action, which are the ones that engineering reads."""
+    return open_desk("engineering", scenario(seed), day)
+
+
 @cache
 def _actions(seed: int, day: date) -> tuple[EngineeringDesk, Actions]:
-    # The records that decide an action, which are the ones that engineering reads.
-    desk = open_desk("engineering", scenario(seed), day)
-    return desk, Actions(recorded.PATH, _log())
+    return _current(seed, day), Actions(recorded.PATH, _log())
 
 
 async def _recovery(claims: dict) -> list[BaseTool]:
     # In a thread, since this reads and writes files.
     desk, actions = await asyncio.to_thread(_actions, *chosen())
-    return action_tools(desk, actions, claims)
+    return action_tools(desk, actions, claims, lambda: _current(*chosen()))
 
 
 async def _nobody() -> tuple[dict[str, FastMCP], dict]:
@@ -343,6 +366,8 @@ async def ask(question: str | None, thread: str, person: str | None = None) -> s
     """Answer a question, or carry on with a thread that waits for a decision."""
     local = sign_in_mode() == "local"
     servers, claims = await (signed_in(person) if local else _nobody())
+    desk, _ = await asyncio.to_thread(_actions, *chosen())
+    await same_records(servers, desk.name, desk.day)
     recovery = await _recovery(claims)
     parts = await asyncio.to_thread(_model)
     # On disk, so that a waiting approval outlives this process.
@@ -387,7 +412,7 @@ def main() -> None:
     thread = args.resume or uuid.uuid4().hex
     try:
         print(asyncio.run(ask(args.question, thread, args.person)))
-    except (SignInError, NothingWaiting) as error:
+    except (SignInError, NothingWaiting, OtherRecords) as error:
         raise SystemExit(str(error)) from None
     except (EOFError, KeyboardInterrupt):
         raise SystemExit(f"\nNothing was decided. To return, use --resume {thread}")

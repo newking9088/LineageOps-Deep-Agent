@@ -17,7 +17,7 @@ from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware
 
 from lineageops.audit import Audit, digest
-from lineageops.desk import NotFound, Reader
+from lineageops.desk import NotFound, Reader, records_line
 from mcp_servers import database
 from mcp_servers.access import caller_id, may_use
 from mcp_servers.catalog import HOST, PORT
@@ -133,6 +133,7 @@ def serve(
     # Errors other than ToolError could show internals, so callers get no detail.
     server = FastMCP(
         name,
+        instructions=records_line(desk),
         auth=auth,
         mask_error_details=True,
         middleware=[LogCalls(name, desk, log, claims)],

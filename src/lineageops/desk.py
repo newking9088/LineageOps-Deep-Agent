@@ -123,6 +123,11 @@ class Reader:
         return self.orders[order_id]
 
 
+def records_line(desk: Reader) -> str:
+    """What a server says about its records, for the agent to compare."""
+    return f"Records of scenario {desk.name}, as of {desk.day.isoformat()}."
+
+
 class PlanningDesk(Reader):
     """Shortages and orders. It knows which messages exist, but not what they say."""
 
