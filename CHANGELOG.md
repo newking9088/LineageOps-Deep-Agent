@@ -17,6 +17,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 ### Fixed
 
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
+- Orders that are overdue are flagged, with the on-time operations that rely on them.
 
 ## [0.1.0] - 2026-12-31
 

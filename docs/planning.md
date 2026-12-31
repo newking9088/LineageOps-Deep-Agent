@@ -14,7 +14,7 @@
 3. Everything else goes to operations in schedule order: by date, then unit number, then operation. Each takes the earliest usable supply left.
 4. A part counts only if it has the right revision.
 5. An inspection hold covers a quantity, not the whole order. The held quantity is unusable until released. If no release is known, it has no usable date.
-6. An order that is due and not received cannot arrive before the next day.
+6. An order that is due and not received cannot arrive before the next day. The plan assumes that day, and the tools [flag the order](decisions/0003-overdue-orders.md) as overdue.
 7. A line is short if any of its quantity is not usable by the need date.
 
 One consequence of rule 3: when a lot is late, an early unit takes the next lot, and the shortage moves to a later unit. `changed_lines(before, after)` lists every line, on any unit, that a change affects.

@@ -294,6 +294,28 @@ class DeskTests(unittest.TestCase):
         )
         self.assertTrue(all(x["needed_on"] > DAY.isoformat() for x in found["shown"]))
 
+    def test_an_overdue_order_is_flagged_wherever_it_is_relied_on(self):
+        desk = COMPANY["planning"]
+        late = desk.order_status("PO-01476")
+        self.assertTrue(late["overdue"])
+        relying = [
+            x
+            for x in desk.plan.lines
+            if "PO-01476" in x.order_ids and not x.short and x.need_date > DAY
+        ]
+        self.assertTrue(relying)
+        found = desk.shortages(limit=20)
+        flagged = {x["order_id"]: x for x in found["overdue_orders"]}
+        self.assertEqual(flagged["PO-01476"]["relied_on_by_total"], len(relying))
+        line = relying[0]
+        shown = desk.operation(line.unit, line.operation_id)["relying_on_overdue"]
+        self.assertIn("PO-01476", [o for x in shown for o in x["overdue_order_ids"]])
+
+    def test_an_order_that_is_not_yet_due_is_not_flagged(self):
+        desk = COMPANY["planning"]
+        later = next(o.order_id for o in desk.records.orders if o.contract_date > DAY)
+        self.assertFalse(desk.order_status(later)["overdue"])
+
     def test_a_much_later_arrival_makes_operations_short(self):
         desk = COMPANY["planning"]
         used = next(

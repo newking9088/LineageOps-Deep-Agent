@@ -5,6 +5,7 @@ Nothing here changes a record or reads the answer key.
 """
 
 import hashlib
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
@@ -104,6 +105,39 @@ class Reader:
 class PlanningDesk(Reader):
     """Shortages and orders. It knows which messages exist, but not what they say."""
 
+    @cached_property
+    def overdue_orders(self) -> dict[str, date]:
+        """Orders due by today and not fully received, with the date each was due.
+
+        The plan assumes that they arrive tomorrow, which nobody promised.
+        """
+        promised = {
+            c.order_id: c.promised_date
+            for c in sorted(self.records.commitments, key=lambda c: c.known_on)
+        }
+        received: Counter = Counter()
+        for receipt in self.records.receipts:
+            received[receipt.order_id] += receipt.quantity
+        return {
+            o.order_id: due
+            for o in self.records.orders
+            for due in [promised.get(o.order_id, o.contract_date)]
+            if received[o.order_id] < o.quantity and due <= self.day
+        }
+
+    def _flagged(self, line: Line) -> dict:
+        """A line, naming any order it waits for that is overdue."""
+        late = [o for o in line.order_ids if o in self.overdue_orders]
+        return _line(line) | ({"overdue_order_ids": late} if late else {})
+
+    def _relying(self, order_id: str) -> list[Line]:
+        """Lines not yet due that are on time only if an overdue order arrives."""
+        return [
+            x
+            for x in self.plan.lines
+            if order_id in x.order_ids and not x.short and x.need_date > self.day
+        ]
+
     def __init__(self, rows: dict[str, list], day: date):
         rows = dict(rows)
         self.messages = [m for m in rows.pop("messages") if m.known_on <= day]
@@ -119,10 +153,30 @@ class PlanningDesk(Reader):
             "today": self.day.isoformat(),
             # Blocked already, so `days_ahead` does not apply to these.
             "overdue_total": len(overdue),
-            "overdue": [_line(x) for x in overdue[:most]],
+            "overdue": [self._flagged(x) for x in overdue[:most]],
+            "overdue_orders_total": len(self.overdue_orders),
+            "overdue_orders": self._late_orders(most),
             "total": len(found),
-            "shown": [_line(x) for x in found[:most]],
+            "shown": [self._flagged(x) for x in found[:most]],
         }
+
+    def _late_orders(self, most: int) -> list[dict]:
+        """Overdue orders, those that the most on-time lines rely on first."""
+        found = [
+            {
+                "order_id": order_id,
+                "part_number": self.orders[order_id].part_number,
+                "due_on": due.isoformat(),
+                "relied_on_by_total": len(relying),
+                "first_needed_on": (
+                    relying[0].need_date.isoformat() if relying else None
+                ),
+            }
+            for order_id, due in self.overdue_orders.items()
+            for relying in [self._relying(order_id)]
+        ]
+        found.sort(key=lambda x: (-x["relied_on_by_total"], x["due_on"]))
+        return found[:most]
 
     def operation(self, unit: int, operation_id: str) -> dict:
         lines = [
@@ -134,7 +188,15 @@ class PlanningDesk(Reader):
             raise NotFound(f"no operation {operation_id!r} on unit {unit}")
         return {
             "lines": len(lines),
-            "short_lines": [_line(x) for x in lines if x.short],
+            "short_lines": [self._flagged(x) for x in lines if x.short],
+            # Not short only because an overdue order is assumed to arrive.
+            "relying_on_overdue": [
+                self._flagged(x)
+                for x in lines
+                if not x.short
+                and x.need_date > self.day
+                and set(x.order_ids) & set(self.overdue_orders)
+            ],
         }
 
     def order_status(self, order_id: str) -> dict:
@@ -163,6 +225,7 @@ class PlanningDesk(Reader):
                 for c in promises
             ],
             "held_quantity": held,
+            "overdue": order_id in self.overdue_orders,
             "message_ids": [m.message_id for m in rows(self.messages)],
         }
         if received < order.quantity:
@@ -208,9 +271,9 @@ class PlanningDesk(Reader):
             "order_id": order_id,
             "assumed_arrival": arrival.isoformat(),
             "newly_short_total": len(newly),
-            "newly_short": [_line(x) for x in newly[:10]],
+            "newly_short": [self._flagged(x) for x in newly[:10]],
             "no_longer_short_total": len(cleared),
-            "no_longer_short": [_line(x) for x in cleared[:10]],
+            "no_longer_short": [self._flagged(x) for x in cleared[:10]],
         }
 
 
