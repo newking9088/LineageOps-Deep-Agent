@@ -281,7 +281,15 @@ class PlanningDesk(Reader):
     def _model(self):
         return fit(self.records.history)
 
-    def what_if(self, order_id: str, arrival: date) -> dict:
+    def what_if(
+        self,
+        order_id: str,
+        arrival: date,
+        first_arrival: date | None = None,
+        first_quantity: int | None = None,
+        week: bool = False,
+        offset: int = 0,
+    ) -> dict:
         """Compare today's plan with one where an order arrives on another day."""
         order = self._order(order_id)
         received = sum(
@@ -289,27 +297,86 @@ class PlanningDesk(Reader):
         )
         if received >= order.quantity:
             raise NotFound(f"order {order_id!r} has already arrived")
+        if week:
+            # The latest day the words allow.
+            arrival += timedelta(days=6 - arrival.weekday())
         if arrival <= self.day:
             raise NotFound("the arrival must be after today")
+        # A promise recorded today would conflict with the one assumed here.
+        kept = [
+            c
+            for c in self.records.commitments
+            if (c.order_id, c.known_on) != (order_id, self.day)
+        ]
         promise = Commitment(order_id, arrival, self.day)
-        records = replace(
-            self.records, commitments=[*self.records.commitments, promise]
-        )
-        after = plan(records, planned_supply(records, self.day))
+        records = replace(self.records, commitments=[*kept, promise])
+        supply = planned_supply(records, self.day)
+
+        first = None
+        if first_arrival or first_quantity:
+            if not first_arrival or not first_quantity:
+                raise NotFound("a split needs both the first date and its quantity")
+            if not self.day < first_arrival < arrival:
+                raise NotFound(
+                    "the first part must arrive after today, before the rest"
+                )
+            # What is still to come, apart from anything received and held.
+            index = next(
+                (
+                    i
+                    for i, x in enumerate(supply)
+                    if x.order_id == order_id and x.available_on == arrival
+                ),
+                None,
+            )
+            if index is None or not 0 < first_quantity < supply[index].quantity:
+                raise NotFound("the first quantity must be part of what is still due")
+            rest = supply[index]
+            supply[index : index + 1] = [
+                replace(rest, quantity=first_quantity, available_on=first_arrival),
+                replace(rest, quantity=rest.quantity - first_quantity),
+            ]
+            first = {"date": first_arrival.isoformat(), "quantity": first_quantity}
+
+        after = plan(records, supply)
+        # Lines not yet due, and overdue ones that still wait for material.
         changed = [
             (old, new)
             for old, new in changed_lines(self.plan, after)
             if new.need_date > self.day
+            or old.ready_on is None
+            or old.ready_on > self.day
         ]
-        newly = [new for old, new in changed if new.short and not old.short]
-        cleared = [new for old, new in changed if old.short and not new.short]
+        newly = sum(new.short and not old.short for old, new in changed)
+        cleared = sum(old.short and not new.short for old, new in changed)
+        # Lines that change between short and not short come first.
+        changed.sort(key=lambda x: x[0].short == x[1].short)
+        start = max(0, offset)
+        page = changed[start : start + 20]
+
+        def state(line: Line) -> dict:
+            shown = _line(line)
+            return {k: shown[k] for k in ("ready_on", "short_quantity")}
+
         return {
             "order_id": order_id,
             "assumed_arrival": arrival.isoformat(),
-            "newly_short_total": len(newly),
-            "newly_short": self._flagged(newly[:10]),
-            "no_longer_short_total": len(cleared),
-            "no_longer_short": self._flagged(cleared[:10]),
+            "assumed_first_part": first,
+            "newly_short_total": newly,
+            "no_longer_short_total": cleared,
+            "changed_total": len(changed),
+            "offset": start,
+            "changed": [
+                {
+                    "unit": new.unit,
+                    "operation_id": new.operation_id,
+                    "part_number": new.part_number,
+                    "needed_on": new.need_date.isoformat(),
+                    "before": state(old),
+                    "after": state(new),
+                }
+                for old, new in page
+            ],
         }
 
 
@@ -392,5 +459,7 @@ class MessageDesk(Reader):
             "kind": claim.kind,
             "date": claim.date.isoformat() if claim.date else None,
             "precision": claim.precision,
+            "first_date": claim.first_date.isoformat() if claim.first_date else None,
+            "first_quantity": claim.first_quantity,
             "quote": claim.evidence,
         }

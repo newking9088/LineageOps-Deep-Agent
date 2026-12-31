@@ -22,11 +22,24 @@ def tools(desk: PlanningDesk) -> list[Callable]:
         """Show an order's dates, receipts, held quantity, forecast, and messages."""
         return answer(lambda: desk.order_status(order_id))
 
-    def what_if_arrival(order_id: str, arrival: date) -> dict:
+    def what_if_arrival(
+        order_id: str,
+        arrival: date,
+        first_arrival: date | None = None,
+        first_quantity: int | None = None,
+        week: bool = False,
+        offset: int = 0,
+    ) -> dict:
         """Show which operations change if an open order arrives on another day.
 
-        Nothing is saved.
+        For a split delivery, `arrival` is when the rest comes, and `first_arrival`
+        and `first_quantity` describe the first part. Set `week` when only a week
+        is known. `offset` pages through `changed`, 20 at a time. Nothing is saved.
         """
-        return answer(lambda: desk.what_if(order_id, arrival))
+        return answer(
+            lambda: desk.what_if(
+                order_id, arrival, first_arrival, first_quantity, week, offset
+            )
+        )
 
     return [list_shortages, operation_shortages, order_status, what_if_arrival]

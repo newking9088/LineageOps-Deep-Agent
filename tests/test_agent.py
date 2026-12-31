@@ -30,7 +30,13 @@ from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget, OverBudget
 from lineageops.claims import Reading
-from lineageops.domain import HoldRelease, InspectionHold, Message, Receipt
+from lineageops.domain import (
+    Commitment,
+    HoldRelease,
+    InspectionHold,
+    Message,
+    Receipt,
+)
 from lineageops.generate import generate
 from lineageops.planning import plan
 from mcp_servers.access import made_up_claims
@@ -432,6 +438,97 @@ class DeskTests(unittest.TestCase):
         desk = COMPANY["planning"]
         later = next(o.order_id for o in desk.records.orders if o.contract_date > DAY)
         self.assertFalse(desk.order_status(later)["overdue"])
+
+    def late_order(self) -> tuple:
+        """An order that an operation already waits past its need date for."""
+        desk = COMPANY["planning"]
+        line = next(
+            x
+            for x in desk.upcoming_shortages
+            if x.order_ids and x.ready_on and x.ready_on > x.need_date
+        )
+        return desk, line.order_ids[-1], line
+
+    def test_a_line_that_stays_short_and_gets_later_is_shown(self):
+        desk, order_id, line = self.late_order()
+        later = line.ready_on + timedelta(10)
+        effect = desk.what_if(order_id, later)
+        found, offset = [], 0
+        while offset < effect["changed_total"]:
+            found += desk.what_if(order_id, later, offset=offset)["changed"]
+            offset += 20
+        self.assertEqual(len(found), effect["changed_total"])
+        shown = next(
+            x
+            for x in found
+            if (x["unit"], x["operation_id"], x["part_number"])
+            == (line.unit, line.operation_id, line.part_number)
+        )
+        self.assertEqual(shown["before"]["ready_on"], line.ready_on.isoformat())
+        self.assertEqual(shown["after"]["ready_on"], later.isoformat())
+
+    def test_a_split_delivery_keeps_both_dates(self):
+        desk = COMPANY["planning"]
+        order_id = next(
+            x.order_ids[0]
+            for x in desk.plan.lines
+            if x.order_ids
+            and not x.short
+            and x.need_date > DAY + timedelta(30)
+            and desk.orders[x.order_ids[0]].quantity > 2
+        )
+        last = DAY + timedelta(300)
+        first = desk.orders[order_id].quantity - 1
+        whole = desk.what_if(order_id, last)
+        split = desk.what_if(
+            order_id, last, first_arrival=DAY + timedelta(1), first_quantity=first
+        )
+        self.assertEqual(split["assumed_first_part"]["quantity"], first)
+        self.assertLess(split["newly_short_total"], whole["newly_short_total"])
+
+    def test_a_week_is_planned_as_its_last_day(self):
+        desk, order_id, _ = self.late_order()
+        monday = date(2027, 6, 7)
+        effect = desk.what_if(order_id, monday, week=True)
+        self.assertEqual(effect["assumed_arrival"], "2027-06-13")
+
+    def test_a_promise_recorded_today_can_still_be_simulated(self):
+        desk, order_id, _ = self.late_order()
+        records = replace(
+            desk.records,
+            commitments=[
+                *desk.records.commitments,
+                Commitment(order_id, DAY + timedelta(5), DAY),
+            ],
+        )
+        today = copy.copy(desk)
+        today.records = records
+        for name in ("plan", "supply"):
+            today.__dict__.pop(name, None)
+        effect = today.what_if(order_id, DAY + timedelta(9))
+        self.assertEqual(effect["assumed_arrival"], (DAY + timedelta(9)).isoformat())
+
+    def test_a_split_claim_returns_both_parts(self):
+        desk = copy.copy(COMPANY["messages"])
+        order = next(o for o in desk.orders.values() if o.quantity >= 3)
+        text = "We will ship 2 on June 6 and the rest on June 20."
+        desk.messages = {
+            "MX": Message("MX", order.supplier_id, order.order_id, text, DAY)
+        }
+        found = desk.check_claim(
+            "MX",
+            Reading(
+                kind="split_delivery",
+                date="2027-06-20",
+                precision=None,
+                first_date="2027-06-06",
+                first_quantity=2,
+                evidence=text,
+            ),
+        )
+        self.assertEqual(
+            (found["first_date"], found["first_quantity"]), ("2027-06-06", 2)
+        )
 
     def test_a_much_later_arrival_makes_operations_short(self):
         desk = COMPANY["planning"]
