@@ -8,6 +8,13 @@ Include the version, the steps to reproduce the problem, and what an attacker co
 
 This project is maintained on a best-effort basis, with no promised response time.
 
+## Dependency findings
+
+A [weekly and per-change scan](.github/workflows/scan.yml) reports high and critical vulnerabilities in the locked dependencies. It does not block a merge. Each finding is handled in one of two ways:
+
+- Fix it by updating the dependency.
+- If it cannot be fixed or does not apply, record it in `.trivyignore.yaml` with a `statement` giving the reason and an `expired_at` review date.
+
 ## Supported versions
 
 Only the latest release receives fixes.
