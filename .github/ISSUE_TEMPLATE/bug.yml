@@ -4,7 +4,8 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Use public or made-up data only. Report security problems through the Security tab, not here.
+      value: |
+        Use public or made-up data only. Report security problems through the Security tab, not here. Ask questions in [Discussions](../discussions).
   - type: textarea
     attributes:
       label: What happened
@@ -14,6 +15,7 @@ body:
   - type: textarea
     attributes:
       label: Steps to reproduce
+      description: The shortest commands or code that show the problem. Include the seed if generated data is involved.
     validations:
       required: true
   - type: input
@@ -22,8 +24,28 @@ body:
       description: A release number or a commit.
     validations:
       required: true
+  - type: dropdown
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Data generator
+        - Planning
+        - Forecast
+        - Message reading
+        - Agent
+        - Comparison
+        - Telemetry
+        - CI or docs
   - type: textarea
     attributes:
-      label: Logs
-      description: Remove keys and personal data first.
+      label: Error output
+      description: The full message and stack trace. Remove keys and personal data first.
       render: text
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Operating system, Python version, and package versions that matter.
+  - type: textarea
+    attributes:
+      label: Related issues and pull requests

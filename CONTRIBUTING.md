@@ -2,15 +2,23 @@
 
 Use only public or made-up data, in code, issues, tests, and screenshots. Never add employer or export-controlled material. Report security problems privately, as described in the [security policy](SECURITY.md).
 
+## Before you start
+
+- Ask questions in [Discussions](../../discussions).
+- A small fix, such as a typo or an obvious bug, can go straight to a pull request.
+- For a substantial change or a new dependency, open an issue and agree on the approach first.
+- If someone else opened the issue, comment on it before you start, so that two people do not do the same work.
+
 ## How work moves
 
 1. Open an [issue](../../issues) with the bug or feature template. Say how you will know it works.
 2. A maintainer labels it and, if it is planned, adds it to a [milestone](../../milestones).
-3. Create a branch from `main`, named with the issue number and a short name.
-4. Open a [pull request](../../pulls) and fill in the template. Write `Closes #<issue number>` so that merging closes the issue.
-5. [CI](../../actions) runs lint and the tests.
-6. A maintainer merges it, and the branch is deleted. See [Merge a pull request](docs/how-i-work.md#merge-a-pull-request).
-7. Changes reach users in a [release](../../releases). See [Releasing](docs/releasing.md).
+3. Create a short-lived branch from the current `main`, named with the issue number and a short name, such as `12-fix-week-dates`.
+4. Open a draft [pull request](../../pulls) and fill in the template.
+5. When [CI](../../actions) passes and you have reviewed your own diff, mark it ready for review.
+6. A maintainer reviews it and approves the merge. See [Review and approval](docs/how-i-work.md#review-and-approval).
+7. A maintainer merges it, and the branch is deleted. See [Merge a pull request](docs/how-i-work.md#merge-a-pull-request).
+8. Changes reach users in a [release](../../releases). See [Releasing](docs/releasing.md).
 
 ## Link a pull request to its issue
 
@@ -32,6 +40,7 @@ uv build
 
 ## What a good change includes
 
+- One self-contained change, small enough to review in one sitting.
 - A test that fails without the change.
 - A line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md), if someone running the project would notice.
 - Updated docs, and a [decision record](docs/decisions/README.md) if you change how the system is designed.
