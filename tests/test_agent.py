@@ -306,6 +306,48 @@ class LimitTests(AgentCase):
                 asyncio.run(run())
 
 
+class EveryCallTests(AgentCase):
+    def test_no_model_call_runs_without_budget_even_for_a_long_history(self):
+        model = Scripted(replies=[AIMessage("Summary."), AIMessage("Answer.")])
+        history = [("user", "a"), ("assistant", "b")] * 3 + [("user", "c")]
+        low = {
+            "trigger": ("messages", 4),
+            "keep": ("messages", 2),
+            "truncate_args_settings": {"trigger": None},
+        }
+
+        async def run():
+            agent = await build(
+                servers(self.log),
+                [],
+                self.trail,
+                model,
+                Budget(self.spend, 1e-9, "gpt-6-luna"),
+            )
+            await agent.ainvoke({"messages": history})
+
+        target = "deepagents.middleware.summarization.compute_summarization_defaults"
+        with patch(target, return_value=low), self.assertRaises(OverBudget):
+            asyncio.run(run())
+        self.assertEqual(model.sent, [])
+
+    def test_a_model_from_another_provider_is_refused(self):
+        class Other(Scripted):
+            def _get_ls_params(self, stop=None, **kwargs):
+                return {"ls_provider": "other", "ls_model_name": "model"}
+
+        with self.assertRaisesRegex(ValueError, "OpenAI"):
+            asyncio.run(
+                build(
+                    servers(self.log),
+                    [],
+                    self.trail,
+                    Other(replies=[]),
+                    Budget(self.spend, 1.0, "gpt-6-luna"),
+                )
+            )
+
+
 class InjectionTests(AgentCase):
     def test_a_model_that_obeys_a_message_still_changes_nothing(self):
         records = copy.deepcopy(RECORDS)

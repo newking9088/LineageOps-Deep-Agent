@@ -16,6 +16,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Fixed
 
+- Every model call is now charged to the spending cap. Summarization of long histories is turned off, and a model from a provider other than OpenAI is refused.
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
 - Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.

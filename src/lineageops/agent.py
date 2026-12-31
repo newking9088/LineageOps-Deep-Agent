@@ -169,11 +169,18 @@ async def build(
 
     `recovery` holds the actions that this person may propose. `trail` logs the run.
     """
+    # The profile below applies to OpenAI models only. Another provider's model would
+    # get Deep Agents' defaults, which the limits here do not cover.
+    if model._get_ls_params().get("ls_provider") != "openai":
+        raise ValueError("The agent supports OpenAI models only.")
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
         "openai",
         HarnessProfile(
             excluded_tools=frozenset(FILE_TOOLS),
+            # If summarizing fails, it calls the model directly, past the spending
+            # cap. Without it, a history that is too long is an error.
+            excluded_middleware=frozenset({"SummarizationMiddleware"}),
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
