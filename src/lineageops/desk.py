@@ -1,18 +1,16 @@
-"""What an agent may look up on one day of a scenario.
+"""What can be looked up on one day, with one reader for each business system.
 
-Every method reads records known by that day. Nothing here changes a record or reads
-the answer key.
+A reader gets only the rows its system may see, and keeps those known by that day.
+Nothing here changes a record or reads the answer key.
 """
 
-import os
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from functools import cache, cached_property
+from functools import cached_property
 
 from lineageops.claims import Reading, Unsupported, accept
 from lineageops.domain import Commitment, Records
 from lineageops.forecast import fit, predict
-from lineageops.generate import generate
 from lineageops.planning import (
     Line,
     Plan,
@@ -42,12 +40,22 @@ def _line(line: Line) -> dict:
     }
 
 
-class Desk:
-    def __init__(self, records: Records, day: date):
+@dataclass(frozen=True)
+class MessageRef:
+    """That a message exists, without its text."""
+
+    message_id: str
+    order_id: str
+    known_on: date
+
+
+class Reader:
+    """`rows` holds a list of rows for each table, named as in `Records`."""
+
+    def __init__(self, rows: dict[str, list], day: date):
         self.day = day
-        self.records = records.as_of(day)
+        self.records = Records(**rows).as_of(day)
         self.orders = {o.order_id: o for o in self.records.orders}
-        self.messages = {m.message_id: m for m in self.records.messages}
 
     @cached_property
     def plan(self) -> Plan:
@@ -61,6 +69,15 @@ class Desk:
         if order_id not in self.orders:
             raise NotFound(f"no order {order_id!r}")
         return self.orders[order_id]
+
+
+class PlanningDesk(Reader):
+    """Shortages and orders. It knows which messages exist, but not what they say."""
+
+    def __init__(self, rows: dict[str, list], day: date):
+        rows = dict(rows)
+        self.messages = [m for m in rows.pop("messages") if m.known_on <= day]
+        super().__init__(rows, day)
 
     def shortages(self, days_ahead: int = 60, limit: int = 10) -> dict:
         last = self.day + timedelta(days=days_ahead)
@@ -115,7 +132,7 @@ class Desk:
                 for c in promises
             ],
             "held_quantity": held,
-            "message_ids": [m.message_id for m in rows(self.records.messages)],
+            "message_ids": [m.message_id for m in rows(self.messages)],
         }
         if received < order.quantity:
             promised = promises[-1].promised_date if promises else order.contract_date
@@ -133,6 +150,74 @@ class Desk:
     @cached_property
     def _model(self):
         return fit(self.records.history)
+
+    def what_if(self, order_id: str, arrival: date) -> dict:
+        """Compare today's plan with one where an order arrives on another day."""
+        order = self._order(order_id)
+        received = sum(
+            r.quantity for r in self.records.receipts if r.order_id == order_id
+        )
+        if received >= order.quantity:
+            raise NotFound(f"order {order_id!r} has already arrived")
+        if arrival <= self.day:
+            raise NotFound("the arrival must be after today")
+        promise = Commitment(order_id, arrival, self.day)
+        records = replace(
+            self.records, commitments=[*self.records.commitments, promise]
+        )
+        after = plan(records, planned_supply(records, self.day))
+        changed = [
+            (old, new)
+            for old, new in changed_lines(self.plan, after)
+            if new.need_date > self.day
+        ]
+        newly = [new for old, new in changed if new.short and not old.short]
+        cleared = [new for old, new in changed if old.short and not new.short]
+        return {
+            "order_id": order_id,
+            "assumed_arrival": arrival.isoformat(),
+            "newly_short_total": len(newly),
+            "newly_short": [_line(x) for x in newly[:10]],
+            "no_longer_short_total": len(cleared),
+            "no_longer_short": [_line(x) for x in cleared[:10]],
+        }
+
+
+class EngineeringDesk(Reader):
+    """Approved alternates, and the planning data needed to see what stock is spare."""
+
+    def alternates(self, unit: int, operation_id: str, part_number: str) -> dict:
+        line = next(
+            (
+                x
+                for x in self.plan.lines
+                if (x.unit, x.operation_id, x.part_number)
+                == (unit, operation_id, part_number)
+            ),
+            None,
+        )
+        if line is None:
+            raise NotFound(f"unit {unit} does not use {part_number!r} there")
+        return {
+            "short_quantity": line.short_quantity,
+            "approved_for_this_unit": [
+                {
+                    "part_number": x.part_number,
+                    "revision": x.revision,
+                    "spare_quantity": x.available_quantity,
+                }
+                for x in alternate_options(self.records, line)
+            ],
+            "note": "Using one needs a person's approval. Nothing is reserved.",
+        }
+
+
+class MessageDesk(Reader):
+    """What suppliers wrote, and a check of what is quoted from it."""
+
+    def __init__(self, rows: dict[str, list], day: date):
+        super().__init__(rows, day)
+        self.messages = {m.message_id: m for m in self.records.messages}
 
     def order_messages(self, order_id: str) -> dict:
         self._order(order_id)
@@ -167,73 +252,3 @@ class Desk:
             "precision": claim.precision,
             "quote": claim.evidence,
         }
-
-    def what_if(self, order_id: str, arrival: date) -> dict:
-        """Compare today's plan with one where an order arrives on another day."""
-        order = self._order(order_id)
-        received = sum(
-            r.quantity for r in self.records.receipts if r.order_id == order_id
-        )
-        if received >= order.quantity:
-            raise NotFound(f"order {order_id!r} has already arrived")
-        if arrival <= self.day:
-            raise NotFound("the arrival must be after today")
-        promise = Commitment(order_id, arrival, self.day)
-        records = replace(
-            self.records, commitments=[*self.records.commitments, promise]
-        )
-        after = plan(records, planned_supply(records, self.day))
-        changed = [
-            (old, new)
-            for old, new in changed_lines(self.plan, after)
-            if new.need_date > self.day
-        ]
-        newly = [new for old, new in changed if new.short and not old.short]
-        cleared = [new for old, new in changed if old.short and not new.short]
-        return {
-            "order_id": order_id,
-            "assumed_arrival": arrival.isoformat(),
-            "newly_short_total": len(newly),
-            "newly_short": [_line(x) for x in newly[:10]],
-            "no_longer_short_total": len(cleared),
-            "no_longer_short": [_line(x) for x in cleared[:10]],
-        }
-
-    def alternates(self, unit: int, operation_id: str, part_number: str) -> dict:
-        line = next(
-            (
-                x
-                for x in self.plan.lines
-                if (x.unit, x.operation_id, x.part_number)
-                == (unit, operation_id, part_number)
-            ),
-            None,
-        )
-        if line is None:
-            raise NotFound(f"unit {unit} does not use {part_number!r} there")
-        return {
-            "short_quantity": line.short_quantity,
-            "approved_for_this_unit": [
-                {
-                    "part_number": x.part_number,
-                    "revision": x.revision,
-                    "spare_quantity": x.available_quantity,
-                }
-                for x in alternate_options(self.records, line)
-            ],
-            "note": "Using one needs a person's approval. Nothing is reserved.",
-        }
-
-
-def chosen() -> tuple[int, date]:
-    """The scenario and day named in the settings."""
-    return (
-        int(os.environ.get("LINEAGEOPS_SEED", "1")),
-        date.fromisoformat(os.environ.get("LINEAGEOPS_DAY", "2027-04-26")),
-    )
-
-
-@cache
-def open_desk(seed: int, day: date) -> Desk:
-    # Only the records are kept. The answer key is dropped here.
-    return Desk(generate(seed, "dev").records, day)

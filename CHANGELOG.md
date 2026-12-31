@@ -6,7 +6,8 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
-- MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks which tools a caller may use.
+- MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks which tools a caller may use, and can read only its own tables and columns.
+- A catalog that lists the servers through the MCP registry's API.
 
 ## [0.1.0] - 2026-12-31
 

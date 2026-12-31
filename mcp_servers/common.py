@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Callable, Iterable
+from datetime import date
 from importlib import import_module
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +13,9 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AuthContext, StaticTokenVerifier
 
-from lineageops.desk import Desk, NotFound
+from lineageops.desk import NotFound, Reader
+from mcp_servers import database
+from mcp_servers.database import scenario  # noqa: F401
 
 # The MCP client imports `jsonschema` on the first tool call. That reads files, and
 # Studio stops a run that does so in its event loop. So it is imported above.
@@ -34,6 +37,24 @@ SERVERS = {
 """Each server's description. A folder with a `server.json` is a server."""
 
 
+def chosen() -> tuple[int, date]:
+    """The scenario and day named in the settings."""
+    return (
+        int(os.environ.get("LINEAGEOPS_SEED", "1")),
+        date.fromisoformat(os.environ.get("LINEAGEOPS_DAY", "2027-04-26")),
+    )
+
+
+def open_desk(name: str, path: Path, day: date) -> Reader:
+    """Give one server its own data and nothing else."""
+    reader = import_module(f"mcp_servers.{name}.server").READER
+    return reader(database.read(path, name), day)
+
+
+def open_desks(path: Path, day: date) -> dict[str, Reader]:
+    return {name: open_desk(name, path, day) for name in SERVERS}
+
+
 def address(name: str) -> tuple[str, int]:
     """Where a server listens, as its description says."""
     url = urlsplit(SERVERS[name]["remotes"][0]["url"])
@@ -50,7 +71,7 @@ def answer(look_up: Callable[[], dict]) -> dict:
 
 def serve(
     name: str,
-    desk: Desk,
+    desk: Reader,
     granted: Iterable[str] = (),
     auth: StaticTokenVerifier | None = None,
 ) -> FastMCP:

@@ -6,6 +6,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.request
 from datetime import date
@@ -18,11 +19,14 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import StaticTokenVerifier
 
-from lineageops.desk import open_desk
-from mcp_servers.common import ACCESS, SERVERS, serve, tokens
+from lineageops.generate import generate
+from mcp_servers.common import ACCESS, SERVERS, open_desks, serve, tokens
+from mcp_servers.database import create
 
 ROOT = Path(__file__).parents[1]
-DESK = open_desk(1, date(2027, 4, 26))
+with tempfile.TemporaryDirectory() as folder:
+    create(Path(folder) / "company.sqlite3", generate(1, "dev").records)
+    DESKS = open_desks(Path(folder) / "company.sqlite3", date(2027, 4, 26))
 OWN_TOOLS = {
     "planning": {
         "list_shortages",
@@ -34,7 +38,7 @@ OWN_TOOLS = {
     "messages": {"read_messages", "check_claim"},
 }
 # Valid arguments, so that a refusal can only come from the permission check.
-ORDER = {"order_id": DESK.records.orders[0].order_id}
+ORDER = {"order_id": DESKS["planning"].records.orders[0].order_id}
 
 
 async def names(client: Client) -> set[str]:
@@ -46,7 +50,7 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
         for caller, granted in ACCESS.items():
             for name, own in OWN_TOOLS.items():
                 with self.subTest(caller=caller, server=name):
-                    async with Client(serve(name, DESK, granted)) as client:
+                    async with Client(serve(name, DESKS[name], granted)) as client:
                         self.assertEqual(await names(client), own & granted)
 
     async def test_every_grant_names_a_tool_that_exists(self):
@@ -55,19 +59,21 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set().union(*ACCESS.values()), served)
 
     async def test_a_tool_that_was_not_granted_cannot_be_called(self):
-        async with Client(serve("messages", DESK, ACCESS["planner"])) as client:
+        async with Client(
+            serve("messages", DESKS["messages"], ACCESS["planner"])
+        ) as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", ORDER)
 
     async def test_nothing_is_granted_by_default(self):
-        async with Client(serve("planning", DESK)) as client:
+        async with Client(serve("planning", DESKS["planning"])) as client:
             self.assertEqual(await names(client), set())
             with self.assertRaises(ToolError):
                 await client.call_tool("order_status", ORDER)
 
     async def test_tools_are_marked_as_read_only(self):
         for name, own in OWN_TOOLS.items():
-            async with Client(serve(name, DESK, own)) as client:
+            async with Client(serve(name, DESKS[name], own)) as client:
                 for tool in await client.list_tools():
                     self.assertTrue(tool.annotations.read_only_hint)
 
@@ -79,29 +85,40 @@ class StudioTests(unittest.TestCase):
 import asyncio
 from datetime import date
 from blockbuster import blockbuster_ctx
+from pathlib import Path
+import sys
 from lineageops.agent import connect
-from lineageops.desk import open_desk
+from mcp_servers.common import open_desks, scenario
 
-async def call(desk):
-    [tool] = [t for t in await connect(desk, "planner") if t.name == "list_shortages"]
+async def call(desks):
+    [tool] = [t for t in await connect(desks, "planner") if t.name == "list_shortages"]
     with blockbuster_ctx():
         await tool.ainvoke({})
 
-asyncio.run(call(open_desk(1, date(2027, 4, 26))))
+asyncio.run(call(open_desks(scenario(1, Path(sys.argv[1])), date(2027, 4, 26))))
 """
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True)
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run(
+                [sys.executable, "-c", code, folder], capture_output=True
+            )
         self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace"))
 
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_wrong_id_is_explained(self):
-        async with Client(serve("planning", DESK, ACCESS["planner"])) as client:
+        async with Client(
+            serve("planning", DESKS["planning"], ACCESS["planner"])
+        ) as client:
             with self.assertRaisesRegex(ToolError, "no order"):
                 await client.call_tool("order_status", {"order_id": "PO-99999"})
 
     async def test_an_unexpected_error_shows_no_details(self):
-        broken = patch.object(type(DESK), "order_status", side_effect=OSError("secret"))
-        async with Client(serve("planning", DESK, ACCESS["planner"])) as client:
+        broken = patch.object(
+            type(DESKS["planning"]), "order_status", side_effect=OSError("secret")
+        )
+        async with Client(
+            serve("planning", DESKS["planning"], ACCESS["planner"])
+        ) as client:
             with broken, self.assertRaises(ToolError) as caught:
                 await client.call_tool("order_status", ORDER)
         self.assertNotIn("secret", str(caught.exception))
@@ -120,7 +137,7 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             port = free.getsockname()[1]
         self.url = f"http://127.0.0.1:{port}/mcp"
         # `granted` must not matter once there are tokens.
-        server = serve("messages", DESK, OWN_TOOLS["messages"], auth=auth)
+        server = serve("messages", DESKS["messages"], OWN_TOOLS["messages"], auth=auth)
         running = asyncio.create_task(
             server.run_http_async(
                 show_banner=False, host="127.0.0.1", port=port, log_level="critical"

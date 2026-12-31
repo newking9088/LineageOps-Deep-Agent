@@ -25,9 +25,9 @@ from langchain_core.tools import BaseTool
 
 from lineageops import tracing
 from lineageops.budget import Budget
-from lineageops.desk import Desk, chosen, open_desk
+from lineageops.desk import Reader
 from lineageops.guard import AllowedTools, SpendingCap
-from mcp_servers.common import ACCESS, SERVERS, serve
+from mcp_servers.common import ACCESS, SERVERS, chosen, open_desks, scenario, serve
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
@@ -77,16 +77,16 @@ alternates with their revision and spare stock. If there are none, say so. Never
 suggest a part that the tool does not list."""
 
 
-async def connect(desk: Desk, agent: str) -> list[BaseTool]:
+async def connect(desks: dict[str, Reader], agent: str) -> list[BaseTool]:
     """Get the tools that the servers grant one agent."""
     found = []
     for name in SERVERS:
-        async with MCPAdapter(serve(name, desk, ACCESS[agent])) as adapter:
+        async with MCPAdapter(serve(name, desks[name], ACCESS[agent])) as adapter:
             found += await adapter.list_tools()
     return found
 
 
-async def build(desk: Desk, model: BaseChatModel, budget: Budget):
+async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
     """Build the planner. Every agent gets only the tools named in `TOOLS`."""
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
@@ -96,7 +96,7 @@ async def build(desk: Desk, model: BaseChatModel, budget: Budget):
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
-    tools = {agent: await connect(desk, agent) for agent in ACCESS}
+    tools = {agent: await connect(desks, agent) for agent in ACCESS}
 
     def limits(agent: str) -> list:
         return [AllowedTools(TOOLS[agent]), SpendingCap(budget, MAX_OUTPUT_TOKENS)]
@@ -134,7 +134,7 @@ async def build(desk: Desk, model: BaseChatModel, budget: Budget):
 
 
 @cache
-def _set_up(seed: int, day: date) -> tuple[Desk, BaseChatModel, Budget]:
+def _set_up(seed: int, day: date) -> tuple[dict[str, Reader], BaseChatModel, Budget]:
     from langchain_openai import ChatOpenAI
 
     # Here, so that Studio's traces are masked too.
@@ -149,7 +149,7 @@ def _set_up(seed: int, day: date) -> tuple[Desk, BaseChatModel, Budget]:
     model = ChatOpenAI(
         model=MODEL, max_tokens=MAX_OUTPUT_TOKENS, timeout=60, max_retries=0
     )
-    return open_desk(seed, day), model, budget
+    return open_desks(scenario(seed), day), model, budget
 
 
 async def make_graph():

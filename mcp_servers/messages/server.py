@@ -4,11 +4,13 @@ from collections.abc import Callable
 from typing import Literal
 
 from lineageops.claims import Kind, Reading
-from lineageops.desk import Desk
+from lineageops.desk import MessageDesk
 from mcp_servers.common import answer
 
+READER = MessageDesk
 
-def tools(desk: Desk) -> list[Callable]:
+
+def tools(desk: MessageDesk) -> list[Callable]:
     def read_messages(order_id: str) -> dict:
         """Read the supplier messages about one order."""
         return answer(lambda: desk.order_messages(order_id))

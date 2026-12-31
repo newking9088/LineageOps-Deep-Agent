@@ -3,11 +3,13 @@
 from collections.abc import Callable
 from datetime import date
 
-from lineageops.desk import Desk
+from lineageops.desk import PlanningDesk
 from mcp_servers.common import answer
 
+READER = PlanningDesk
 
-def tools(desk: Desk) -> list[Callable]:
+
+def tools(desk: PlanningDesk) -> list[Callable]:
     def list_shortages(days_ahead: int = 60, limit: int = 10) -> dict:
         """List parts that will be short, earliest need first, with today's date."""
         return answer(lambda: desk.shortages(days_ahead, limit))
