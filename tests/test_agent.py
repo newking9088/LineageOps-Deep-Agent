@@ -275,6 +275,25 @@ class DeskTests(unittest.TestCase):
         self.assertTrue(dates)
         self.assertEqual(dates, sorted(dates))
 
+    def test_blocked_operations_are_listed_as_overdue(self):
+        desk = COMPANY["planning"]
+        blocked = [
+            x
+            for x in desk.plan.shortages()
+            if x.need_date <= DAY and (x.ready_on is None or x.ready_on > DAY)
+        ]
+        self.assertTrue(blocked)
+        found = desk.shortages(limit=20)
+        self.assertEqual(found["overdue_total"], len(blocked))
+        self.assertEqual(
+            [
+                (x["unit"], x["operation_id"], x["part_number"])
+                for x in found["overdue"]
+            ],
+            [(x.unit, x.operation_id, x.part_number) for x in blocked][:20],
+        )
+        self.assertTrue(all(x["needed_on"] > DAY.isoformat() for x in found["shown"]))
+
     def test_a_much_later_arrival_makes_operations_short(self):
         desk = COMPANY["planning"]
         used = next(

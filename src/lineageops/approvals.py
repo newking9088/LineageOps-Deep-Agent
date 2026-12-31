@@ -48,7 +48,7 @@ def use_alternate(
     line = next(
         (
             x
-            for x in desk.upcoming_shortages
+            for x in desk.open_shortages
             if (x.unit, x.operation_id, x.part_number) == wanted
         ),
         None,
@@ -86,9 +86,9 @@ def expedite_order(
     desk: EngineeringDesk, used: Counter, order_id: str
 ) -> tuple[dict, str]:
     """The exact action, and what a person needs to know to decide on it."""
-    blocked = [x for x in desk.upcoming_shortages if order_id in x.order_ids]
+    blocked = [x for x in desk.open_shortages if order_id in x.order_ids]
     if not blocked:
-        raise NotEligible(f"no upcoming shortage waits for order {order_id!r}")
+        raise NotEligible(f"no open shortage waits for order {order_id!r}")
     first = blocked[0]
     return {"kind": "expedite_order", "order_id": order_id}, (
         f"Ask the supplier to bring forward order {order_id} for {first.part_number}. "

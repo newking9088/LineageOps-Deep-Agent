@@ -5,7 +5,7 @@ The agent can propose two actions. Neither is recorded until a person approves i
 | Action | What is recorded | When it can be proposed |
 |---|---|---|
 | `use_alternate` | Cover one shortage with an approved alternate part | The part is short, and enough spare stock is left |
-| `expedite_order` | Ask a supplier to bring an order forward | An upcoming shortage waits for that order |
+| `expedite_order` | Ask a supplier to bring an order forward | An overdue or upcoming shortage waits for that order |
 
 Recording an action changes nothing else. No order is placed, no message is sent, and the planned shortages stay the same.
 

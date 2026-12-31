@@ -88,7 +88,8 @@ TOOLS = {
 
 PLANNER = """You help a material manager decide which late part to chase first.
 
-1. List the shortages. The earliest one needed is normally the first concern.
+1. List the shortages. Overdue ones block their operations now, so they come first.
+   Otherwise the earliest one needed is normally the first concern.
 2. Look at the operation and the orders behind it.
 3. Ask supplier-evidence what the supplier has said about those orders.
 4. If a message gives a date the planning system does not show, use what_if_arrival.

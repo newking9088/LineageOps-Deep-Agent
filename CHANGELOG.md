@@ -14,6 +14,10 @@ Changes you would notice as someone who runs this project. The format follows [K
 - An example report that uses the servers without a model or any of the agent's code.
 - A page that maps each local part to its version in a company.
 
+### Fixed
+
+- Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
+
 ## [0.1.0] - 2026-12-31
 
 The first release. On invented data, reading supplier messages gave about 9 more days of warning than planning data alone, at a 15% false-alert target. The method, the limits, and the errors found along the way are in `docs/comparison.md`.

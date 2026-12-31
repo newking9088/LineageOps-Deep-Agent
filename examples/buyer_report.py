@@ -39,8 +39,13 @@ async def report() -> None:
 
     async with Client(address, auth=token) as planning:
         found = await planning.call_tool("list_shortages", {"days_ahead": 7})
-        print(f"Late for the line in the 7 days after {found.data['today']}")
-        needs = {o: x for x in found.data["shown"] for o in x["order_ids"]}
+        today = found.data["today"]
+        print(f"Late for the line: overdue, or due within 7 days of {today}")
+        # An order is shown once, with the earliest line that waits for it.
+        needs = {}
+        for line in found.data["overdue"] + found.data["shown"]:
+            for order_id in line["order_ids"]:
+                needs.setdefault(order_id, line)
         for order_id, short in needs.items():
             ready = short["ready_on"] or "unknown"
             order = await planning.call_tool("order_status", {"order_id": order_id})

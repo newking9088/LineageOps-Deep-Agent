@@ -81,6 +81,20 @@ class Reader:
     def upcoming_shortages(self) -> list[Line]:
         return self.plan.shortages(self.day + timedelta(days=1))
 
+    @cached_property
+    def overdue_shortages(self) -> list[Line]:
+        """Short lines that were needed by today and still have no material."""
+        return [
+            x
+            for x in self.plan.shortages()
+            if x.need_date <= self.day and (x.ready_on is None or x.ready_on > self.day)
+        ]
+
+    @property
+    def open_shortages(self) -> list[Line]:
+        """Every shortage that still matters, earliest need first."""
+        return self.overdue_shortages + self.upcoming_shortages
+
     def _order(self, order_id: str):
         if order_id not in self.orders:
             raise NotFound(f"no order {order_id!r}")
@@ -99,11 +113,15 @@ class PlanningDesk(Reader):
     def shortages(self, days_ahead: int = 60, limit: int = 10) -> dict:
         last = self.day + timedelta(days=days_ahead)
         found = [x for x in self.upcoming_shortages if x.need_date <= last]
-        shown = found[: max(1, min(limit, 20))]
+        most = max(1, min(limit, 20))
+        overdue = self.overdue_shortages
         return {
             "today": self.day.isoformat(),
+            # Blocked already, so `days_ahead` does not apply to these.
+            "overdue_total": len(overdue),
+            "overdue": [_line(x) for x in overdue[:most]],
             "total": len(found),
-            "shown": [_line(x) for x in shown],
+            "shown": [_line(x) for x in found[:most]],
         }
 
     def operation(self, unit: int, operation_id: str) -> dict:

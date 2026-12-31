@@ -71,6 +71,22 @@ class Case(unittest.TestCase):
         return Trail(self.log, WHO, MANAGER["azp"])
 
 
+class OverdueTests(Case):
+    def test_an_order_only_overdue_lines_wait_for_can_be_expedited(self):
+        later = {o for x in DESK.upcoming_shortages for o in x.order_ids}
+        order_id = next(
+            o for x in DESK.overdue_shortages for o in x.order_ids if o not in later
+        )
+        saved = self.actions.propose(
+            DESK,
+            "late",
+            {"kind": "expedite_order", "target": {"order_id": order_id}},
+            "It blocks an operation.",
+            WHO,
+        )
+        self.assertEqual(saved["state"], "waiting")
+
+
 class RecordTests(Case):
     def propose(self, unit: int, name: str = "", desk: EngineeringDesk = DESK) -> dict:
         name = name or f"proposal {unit}"

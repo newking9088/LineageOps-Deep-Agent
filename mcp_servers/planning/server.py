@@ -11,7 +11,7 @@ READER = PlanningDesk
 
 def tools(desk: PlanningDesk) -> list[Callable]:
     def list_shortages(days_ahead: int = 60, limit: int = 10) -> dict:
-        """List parts that will be short, earliest need first, with today's date."""
+        """List short parts, overdue and upcoming, earliest need first, with today."""
         return answer(lambda: desk.shortages(days_ahead, limit))
 
     def operation_shortages(unit: int, operation_id: str) -> dict:
