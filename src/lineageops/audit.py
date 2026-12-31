@@ -160,10 +160,13 @@ class AuditTrail(AgentMiddleware):
         await asyncio.to_thread(self.before_agent, state, runtime)
 
     def after_agent(self, state, runtime):
-        answer = state["messages"][-1].text
-        self._write(
-            event="answer", outcome="ok" if answer.strip() else "empty", text=answer
+        last = state["messages"][-1]
+        answer = last.text
+        # The planner's checked answer says itself when there was none to check.
+        outcome = last.additional_kwargs.get("incomplete") or (
+            "ok" if answer.strip() else "empty"
         )
+        self._write(event="answer", outcome=outcome, text=answer)
 
     async def aafter_agent(self, state, runtime):
         await asyncio.to_thread(self.after_agent, state, runtime)

@@ -98,6 +98,11 @@ def call(name: str, **args) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": name}])
 
 
+def final(recommendation: str, *findings: dict) -> AIMessage:
+    """The planner's structured answer."""
+    return call("Answer", findings=list(findings), recommendation=recommendation)
+
+
 def delegate(agent: str) -> AIMessage:
     return call("task", description="Look into it.", subagent_type=agent)
 
@@ -147,11 +152,11 @@ class ToolTests(AgentCase):
         self.assertEqual(
             model.offered,
             [
-                TOOLS["planner"],
+                TOOLS["planner"] | {"Answer"},
                 TOOLS["supplier-evidence"],
-                TOOLS["planner"],
+                TOOLS["planner"] | {"Answer"},
                 TOOLS["engineering"],
-                TOOLS["planner"],
+                TOOLS["planner"] | {"Answer"},
             ],
         )
 
@@ -282,7 +287,8 @@ class LimitTests(AgentCase):
             [*replies, delegate("engineering"), AIMessage("Done.")], limit=100.0
         )
         self.assertEqual(len(model.sent), 2 * DELEGATIONS + 2)
-        self.assertEqual(messages[-2].status, "error")
+        refused = [m for m in messages if isinstance(m, ToolMessage)][-1]
+        self.assertEqual(refused.status, "error")
 
     def test_a_looping_planner_ends_with_a_reason(self):
         model, messages, _ = self.run_agent(
@@ -352,6 +358,39 @@ class EveryCallTests(AgentCase):
                     Budget(self.spend, 1.0, "gpt-6-luna"),
                 )
             )
+
+
+class CheckedAnswerTests(AgentCase):
+    def test_findings_from_a_subagents_tools_are_kept(self):
+        desk = COMPANY["planning"]
+        order_id = next(o for o in desk.orders)
+        status = desk.order_status(order_id)
+        fact = {
+            "kind": "calculated",
+            "order_id": order_id,
+            "part_number": status["part_number"],
+        }
+        invented = {"kind": "may_stop", "order_id": "PO-99999"}
+        _, messages, _ = self.run_agent(
+            [
+                delegate("supplier-evidence"),
+                call("order_status", order_id=order_id),
+                AIMessage("Looked."),
+                final("Chase it.", fact, invented),
+            ]
+        )
+        kept, _, left = messages[-1].text.partition("Left out")
+        self.assertIn(f"order {order_id}, part {status['part_number']}", kept)
+        self.assertNotIn("PO-99999", kept)
+        self.assertIn("PO-99999", left)
+
+    def test_a_cut_off_or_plain_answer_is_reported_as_incomplete(self):
+        cut = final("Chase")
+        cut.response_metadata = {"finish_reason": "length"}
+        for reply in (cut, AIMessage("The first stop is"), AIMessage("")):
+            with self.subTest(reply=reply.text):
+                _, messages, _ = self.run_agent([reply])
+                self.assertTrue(messages[-1].text.startswith("Incomplete run"))
 
 
 class InjectionTests(AgentCase):

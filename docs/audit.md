@@ -18,7 +18,7 @@ This shows the newest 50 events. Use `--last 200` for more, `--run <thread>` for
 | `model` | The agent and each subagent | The model asked for, the version that the provider reports, token counts, and which tools the model called |
 | `tool` | The agent or subagent that called it | The tool, its inputs, and `ok`, `error`, or `waiting for a person` |
 | `tool` | The server that ran it | The same call as the server saw it, and `ok`, `refused`, or `failed` |
-| `answer` | The agent and each subagent | The full text, or `empty` |
+| `answer` | The agent and each subagent | The full text, or `empty`. `incomplete` when the planner had no checked answer |
 | `proposal` | The approval code | The exact action, the agent's reason, and the version of the records |
 | `decision` | The approval code | The exact action, and `recorded`, `rejected`, or `refused` with the reason |
 

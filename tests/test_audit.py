@@ -14,7 +14,7 @@ from mcp.shared.exceptions import MCPError
 
 from lineageops.audit import MOST, Audit, digest, line
 from mcp_servers.common import serve
-from tests.test_agent import COMPANY, AgentCase, call, delegate
+from tests.test_agent import COMPANY, AgentCase, call, delegate, final
 from tests.test_approvals import (
     APPROVE,
     MANAGER,
@@ -84,7 +84,7 @@ class AgentLogTests(AgentCase):
                 first,
                 call("read_messages", order_id=ORDER),
                 AIMessage("They said it is late."),
-                AIMessage("Chase it."),
+                final("Chase it."),
             ]
         )
         found = self.log.events()
@@ -111,8 +111,8 @@ class AgentLogTests(AgentCase):
         self.assertEqual(
             found[4]["details"]["data_version"], COMPANY["messages"].version
         )
-        self.assertEqual(found[-1]["details"]["text"], "Chase it.")
-        self.assertIn("Chase it.", line(found[-1]))
+        self.assertIn("Chase it.", found[-1]["details"]["text"])
+        self.assertIn("No finding could be checked", line(found[-1]))
         self.assertIn("task", line(found[1]))
         self.assertIn(ORDER, line(found[4]))
         self.assertEqual({e["caller"] for e in found}, {"tenant/person", WHO})

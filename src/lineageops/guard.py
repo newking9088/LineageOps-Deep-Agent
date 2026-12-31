@@ -69,6 +69,9 @@ class SpendingCap(AgentMiddleware):
     def _reserve(self, request) -> str:
         tools = [convert_to_openai_tool(t) for t in request.tools]
         sent = f"{request.system_message}{request.messages}{json.dumps(tools)}"
+        # A structured answer's schema is sent as one more tool.
+        if schema := getattr(request.response_format, "schema", None):
+            sent += json.dumps(schema.model_json_schema())
         # Bytes are never fewer than tokens, so this is the most the call can cost.
         most = len(sent.encode("utf-8")) + 1024
         # An agent may send the same request twice on purpose, so each has its own key.

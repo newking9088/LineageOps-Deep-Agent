@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
@@ -50,6 +50,11 @@ def alternate(unit: int) -> dict:
 
 def request(unit: int) -> dict:
     return {"kind": "use_alternate", "target": alternate(unit)}
+
+
+def last_result(done: dict) -> str:
+    """What the last tool returned."""
+    return [m for m in done["messages"] if isinstance(m, ToolMessage)][-1].text
 
 
 class Case(unittest.TestCase):
@@ -294,7 +299,7 @@ class AgentTests(StepCase):
         self.assertEqual(self.actions.recorded(DESK), [])
 
         done = self.step([AIMessage("Recorded.")], Command(resume=APPROVE))
-        self.assertEqual(json.loads(done["messages"][-2].text)["status"], "recorded")
+        self.assertEqual(json.loads(last_result(done))["status"], "recorded")
         self.assertEqual(self.actions.recorded(DESK), [shown["args"]])
 
     def test_a_waiting_run_asks_again_after_a_restart(self):
@@ -311,13 +316,13 @@ class AgentTests(StepCase):
             [name] = db.execute("SELECT id FROM proposals").fetchone()
         self.actions.decide(DESK, name, True, WHO)
         done = self.step([AIMessage("Recorded.")], Command(resume=APPROVE))
-        self.assertEqual(json.loads(done["messages"][-2].text)["status"], "recorded")
+        self.assertEqual(json.loads(last_result(done))["status"], "recorded")
         self.assertEqual(len(self.actions.recorded(DESK)), 1)
 
     def test_a_rejection_reaches_the_model_with_its_reason(self):
         self.ask(call("propose_alternate", **alternate(9), reason="Short."))
         done = self.step([AIMessage("Rejected.")], Command(resume=REJECT))
-        result = json.loads(done["messages"][-2].text)
+        result = json.loads(last_result(done))
         self.assertEqual(
             (result["status"], result["reason"]), ("rejected", "Too risky.")
         )
@@ -371,7 +376,7 @@ class CommandTests(Case):
         for answers, count in ((["y"], 1), (["", ""], 0), (["maybe", "No."], 0)):
             with self.subTest(answers):
                 self.setUp()
-                self.assertEqual(self.propose(answers, [AIMessage("Ok.")]), "Ok.")
+                self.assertIn("Ok.", self.propose(answers, [AIMessage("Ok.")]))
                 self.assertEqual(len(self.actions.recorded(DESK)), count)
 
     def test_only_the_same_person_can_return_to_a_waiting_approval(self):
@@ -380,7 +385,7 @@ class CommandTests(Case):
         with self.assertRaises(agent.NothingWaiting):
             self.ask([], None, ["y"], person="buyer")
         self.assertEqual(self.actions.recorded(DESK), [])
-        self.assertEqual(self.ask([AIMessage("Ok.")], None, ["y"]), "Ok.")
+        self.assertIn("Ok.", self.ask([AIMessage("Ok.")], None, ["y"]))
         self.assertEqual(len(self.actions.recorded(DESK)), 1)
         # Nothing waits any more.
         with self.assertRaises(agent.NothingWaiting):

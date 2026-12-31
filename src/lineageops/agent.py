@@ -27,6 +27,7 @@ from langchain.agents.middleware import (
     ModelCallLimitMiddleware,
     ToolCallLimitMiddleware,
 )
+from langchain.agents.structured_output import ToolStrategy
 from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
@@ -39,6 +40,7 @@ from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, AuditTrail, Trail
 from lineageops.budget import Budget
 from lineageops.desk import EngineeringDesk, Reader
+from lineageops.grounding import Answer, CheckedAnswer, Evidence
 from lineageops.guard import AllowedTools, SpendingCap
 from lineageops.sign_in import SignInError, signed_in
 from mcp_servers.access import PEOPLE, caller_id, made_up_claims
@@ -114,11 +116,13 @@ PLANNER = """You help a material manager decide which late part to chase first.
    Pass both parts of a split delivery, and set week if only a week was named.
 5. Ask engineering whether an approved alternate can cover the shortage.
 
-Answer in four short parts: what may stop and when, what the supplier said, what the
-planning system calculated, and what you recommend. Name order, part, and message IDs.
-Quote a supplier only with words that supplier-evidence reports as supported. Say what
-is unknown. You cannot order, reserve, or approve anything, so a recommendation is
-always for a person to decide.
+Give your answer with the Answer tool. Put each fact in a finding, with values copied
+exactly from tool results: what may stop and when, what the supplier said, and what
+the planning system calculated. Keep values that belong together in one finding. Code
+drops a finding that no tool result shows. Quote a supplier only with words that
+supplier-evidence reports as supported. Name what you recommend, and say what is
+unknown. You cannot order, reserve, or approve anything, so a recommendation is always
+for a person to decide.
 
 Only when the user asks you to act, use propose_alternate or propose_expedite. A person
 then approves or rejects that one action. Say an action is recorded only if the tool
@@ -202,9 +206,10 @@ async def build(
         else ""
     )
 
-    def limits(agent: str, model_calls: int) -> list:
+    def limits(agent: str, model_calls: int, keep: Evidence) -> list:
         return [
             AuditTrail(trail, agent),
+            keep,
             ModelCallLimitMiddleware(run_limit=model_calls, exit_behavior="end"),
             ToolCallLimitMiddleware(run_limit=TOOL_CALLS),
             AllowedTools(TOOLS[agent]),
@@ -217,8 +222,9 @@ async def build(
         model=model,
         tools=tools["planner"],
         system_prompt=PLANNER + note,
+        response_format=ToolStrategy(Answer),
         middleware=[
-            *limits("planner", PLANNER_MODEL_CALLS),
+            *limits("planner", PLANNER_MODEL_CALLS, CheckedAnswer()),
             ToolCallLimitMiddleware(tool_name="task", run_limit=DELEGATIONS),
         ],
         subagents=[
@@ -229,7 +235,9 @@ async def build(
                 ),
                 "system_prompt": SUPPLIER + note,
                 "tools": tools["supplier-evidence"],
-                "middleware": limits("supplier-evidence", SUBAGENT_MODEL_CALLS),
+                "middleware": limits(
+                    "supplier-evidence", SUBAGENT_MODEL_CALLS, Evidence()
+                ),
             },
             {
                 "name": "engineering",
@@ -238,7 +246,7 @@ async def build(
                 ),
                 "system_prompt": ENGINEERING + note,
                 "tools": tools["engineering"],
-                "middleware": limits("engineering", SUBAGENT_MODEL_CALLS),
+                "middleware": limits("engineering", SUBAGENT_MODEL_CALLS, Evidence()),
             },
         ],
         name="lineageops",

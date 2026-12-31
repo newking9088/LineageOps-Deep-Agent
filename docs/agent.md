@@ -17,6 +17,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 ## Limits enforced in code
 
 - **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused. The [MCP servers](servers.md) that hold the tools also check each call, by person and program. They cannot tell the planner from its subagents. If the person may not use a tool, the agents are told so, and are asked to say that instead of "nothing was found".
+- **Answer:** the planner fills in [a fixed form](../src/lineageops/grounding.py). A finding is kept only if one tool result shows all its values together, and code writes the factual lines. The recommendation is the model's own words and is marked as not checked. Orders, parts, message IDs, and ISO dates named there that no tool returned are listed. A run that ends without a checked answer, or is cut off, is reported as incomplete.
 - **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
 - **Provider:** only OpenAI models are accepted, because the limits are set up for them. Long histories are not summarized, so one that is too long for the model is an error.
@@ -53,6 +54,6 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 
 ## Not built yet
 
-- Quotes are checked when a subagent calls `check_claim`. Nothing checks the final answer again.
+- The check matches values. It cannot tell whether a recommendation follows from them, or catch a quantity or a date in words written into it.
+- The checked answer has not been tried with a live model.
 - The agent has not been compared with the baselines.
-- An empty answer is not detected. In one of five live questions asked over MCP, the model used up its output limit and returned no text.
