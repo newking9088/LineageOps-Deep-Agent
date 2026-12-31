@@ -1,5 +1,7 @@
 # The agent
 
+The agent is an early preview. It has not been compared with the [baselines](comparison.md), so nothing here shows that it gives better answers than they do.
+
 The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. It has no tool that changes a record.
 
 ## Who does what

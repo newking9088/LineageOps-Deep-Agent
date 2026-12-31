@@ -54,7 +54,7 @@ Effort is not estimated yet. Each release depends on the one before it.
 
 | Release | Content | Depends on |
 |---|---|---|
-| `v0.1.0` | Data generator, planning engine, forecast, claim extraction, two baselines, replay | [The evaluation rules](evaluation.md) |
+| `v0.1.0` | Data generator, planning engine, forecast, claim extraction, two baselines, replay, and an early preview of the agent | [The evaluation rules](evaluation.md) |
 | `v0.2.0` | Stand-in business systems over the Model Context Protocol (MCP), agents, approval, audit log | `v0.1.0` results |
 | `v0.3.0` | Full comparison and published failures | `v0.2.0` |
 

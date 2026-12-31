@@ -15,7 +15,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 ### Added
 
 - LangSmith tracing with common personal data masked, and optional OpenTelemetry traces, metrics, and logs.
-- An agent with two subagents that recommends which part to chase, which you can open in LangSmith Studio.
+- An early preview of an agent with two subagents that recommends which part to chase, which you can open in LangSmith Studio. It has not been compared with the baselines.
 - A command that replays scenarios and compares warnings with and without supplier messages.
 - Claim extraction from supplier messages, with a check against the quoted text and a spending cap.
 - A forecast of when an order will arrive, with a range, and a command that scores it.
