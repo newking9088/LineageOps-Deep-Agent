@@ -16,7 +16,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 
 ## Limits enforced in code
 
-- **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused. The [MCP servers](servers.md) that hold the tools check each call again.
+- **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused. The [MCP servers](servers.md) that hold the tools also check each call, by person and program. They cannot tell the planner from its subagents. If the person may not use a tool, the agents are told so, and are asked to say that instead of "nothing was found".
 - **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
 - **Length:** a run stops after 80 steps.
@@ -35,9 +35,11 @@ In two trial questions, an answer took 23 to 29 seconds and cost less than half 
 
 `LINEAGEOPS_SEED` and `LINEAGEOPS_DAY` choose the scenario and the day. The defaults are 1 and 2027-04-26.
 
+By default nobody signs in, and the agent acts as the made-up material manager. To see it work with a sign-in, follow [run everything with a sign-in](servers.md#run-everything-with-a-sign-in).
+
 ## Open it in LangSmith Studio
 
-You need a `.env` file with your OpenAI key, and a LangSmith account.
+You need a `.env` file with your OpenAI key and `LINEAGEOPS_SIGN_IN=none`, and a LangSmith account.
 
 ```bash
 uv run langgraph dev

@@ -17,7 +17,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
-from lineageops.agent import TOOLS, build
+from lineageops.agent import TOOLS, build, in_process
 from lineageops.budget import Budget, OverBudget
 from lineageops.claims import Reading
 from lineageops.domain import HoldRelease, InspectionHold, Message, Receipt
@@ -41,6 +41,10 @@ def company(records=RECORDS) -> dict:
 
 
 COMPANY = company()
+
+
+def servers(desks=COMPANY, person="material-manager") -> dict:
+    return in_process(desks, person)
 
 
 class Scripted(BaseChatModel):
@@ -87,12 +91,12 @@ class AgentCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.spend = Path(folder.name) / "spend.sqlite3"
 
-    def run_agent(self, replies, desks=None, limit=1.0):
+    def run_agent(self, replies, desks=None, limit=1.0, person="material-manager"):
         model = Scripted(replies=replies)
         budget = Budget(self.spend, limit, "gpt-6-luna")
 
         async def run():
-            agent = await build(desks or COMPANY, model, budget)
+            agent = await build(servers(desks or COMPANY, person), model, budget)
             # Tools served over MCP can only be called asynchronously.
             return await agent.ainvoke({"messages": [("user", "What should I chase?")]})
 
@@ -122,6 +126,26 @@ class ToolTests(AgentCase):
             ],
         )
 
+    def test_a_person_without_the_role_limits_every_agent(self):
+        model, messages, _ = self.run_agent(
+            [
+                delegate("supplier-evidence"),
+                call("read_messages", order_id="PO-00001"),
+                AIMessage("Refused."),
+                AIMessage("Done."),
+            ],
+            person="buyer",
+        )
+        self.assertEqual(model.offered[1], {"order_status"})
+        self.assertEqual(model.sent[2][-1].status, "error")
+        # The planner and the subagent both know why, so neither says "not found".
+        for sent in model.sent[:2]:
+            self.assertRegex(sent[0].text, "not allowed to use .*read_messages")
+
+    def test_a_person_with_every_tool_gets_no_such_note(self):
+        model, _, _ = self.run_agent([AIMessage("Done.")])
+        self.assertNotIn("not allowed to use", model.sent[0][0].text)
+
     def test_there_is_no_general_purpose_subagent(self):
         model, messages, _ = self.run_agent(
             [delegate("general-purpose"), AIMessage("Done.")]
@@ -148,7 +172,7 @@ class ToolTests(AgentCase):
     def test_cap_stops_the_agent_before_the_call(self):
         model = Scripted(replies=[AIMessage("Done.")])
         budget = Budget(self.spend, 0.0001, "gpt-6-luna")
-        agent = asyncio.run(build(COMPANY, model, budget))
+        agent = asyncio.run(build(servers(), model, budget))
         with self.assertRaises(OverBudget):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(model.sent, [])
@@ -165,7 +189,7 @@ class ToolTests(AgentCase):
                 self.spend = self.spend.with_name(f"{run}.sqlite3")
                 model = Scripted(replies=[TimeoutError(), AIMessage("Done.")])
                 budget = Budget(self.spend, 1.0, "gpt-6-luna")
-                agent = asyncio.run(build(COMPANY, model, budget))
+                agent = asyncio.run(build(servers(), model, budget))
                 question = {"messages": [("user", "Hello")]}
                 if run == "invoke":
                     agent.invoke(question)
@@ -178,7 +202,7 @@ class ToolTests(AgentCase):
     def test_a_lasting_failure_is_not_retried(self):
         model = Scripted(replies=[ValueError("bad"), AIMessage("Done.")])
         budget = Budget(self.spend, 1.0, "gpt-6-luna")
-        agent = asyncio.run(build(COMPANY, model, budget))
+        agent = asyncio.run(build(servers(), model, budget))
         with self.assertRaises(ValueError):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(len(model.sent), 1)

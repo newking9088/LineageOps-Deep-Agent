@@ -1,17 +1,64 @@
 {
-  "planner": [
-    "list_shortages",
-    "operation_shortages",
-    "order_status",
-    "what_if_arrival"
-  ],
-  "supplier-evidence": [
-    "order_status",
-    "read_messages",
-    "check_claim"
-  ],
-  "engineering": [
-    "operation_shortages",
-    "find_alternates"
-  ]
+  "programs": {
+    "lineageops-cli": {
+      "for_people": [
+        "ask"
+      ],
+      "alone": []
+    },
+    "lineageops-agent": {
+      "for_people": [
+        "list_shortages",
+        "operation_shortages",
+        "order_status",
+        "what_if_arrival",
+        "find_alternates",
+        "read_messages",
+        "check_claim"
+      ],
+      "alone": []
+    },
+    "desktop-client": {
+      "for_people": [
+        "list_shortages",
+        "operation_shortages",
+        "order_status",
+        "what_if_arrival",
+        "find_alternates",
+        "read_messages",
+        "check_claim"
+      ],
+      "alone": []
+    },
+    "buyer-report": {
+      "for_people": [],
+      "alone": [
+        "list_shortages",
+        "order_status"
+      ]
+    }
+  },
+  "user_roles": {
+    "MaterialManager": [
+      "list_shortages",
+      "operation_shortages",
+      "order_status",
+      "what_if_arrival",
+      "find_alternates",
+      "read_messages",
+      "check_claim"
+    ],
+    "Buyer": [
+      "list_shortages",
+      "operation_shortages",
+      "order_status"
+    ]
+  },
+  "program_roles": {
+    "Orders.Read.All": [
+      "list_shortages",
+      "operation_shortages",
+      "order_status"
+    ]
+  }
 }

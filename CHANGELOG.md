@@ -6,8 +6,11 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
-- MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks which tools a caller may use, and can read only its own tables and columns.
+- MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks the person and the program on every call, and can read only its own tables and columns.
 - A catalog that lists the servers through the MCP registry's API.
+- A local sign-in modeled on Microsoft Entra ID, with made-up people and no password. Set `LINEAGEOPS_SIGN_IN=local` to use it. It was not tested against Entra ID.
+- An example report that uses the servers without a model or any of the agent's code.
+- A page that maps each local part to its version in a company.
 
 ## [0.1.0] - 2026-12-31
 

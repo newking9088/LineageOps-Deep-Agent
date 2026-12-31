@@ -4,7 +4,7 @@
       "type": "http",
       "url": "http://127.0.0.1:8101/mcp",
       "headers": {
-        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_PLANNER}"
+        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_PLANNING}"
       }
     },
     "engineering": {
@@ -18,7 +18,7 @@
       "type": "http",
       "url": "http://127.0.0.1:8103/mcp",
       "headers": {
-        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_SUPPLIER_EVIDENCE}"
+        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_MESSAGES}"
       }
     }
   }

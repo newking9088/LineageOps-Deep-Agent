@@ -1,54 +1,52 @@
-"""Start the catalog and the servers over HTTP: `python -m mcp_servers`."""
+"""Start the sign-in, the catalog, and the servers: `python -m mcp_servers`."""
 
 import argparse
 import asyncio
+import logging
 
 import uvicorn
 from dotenv import load_dotenv
-from fastmcp.server.auth import StaticTokenVerifier
 
 from mcp_servers import catalog
-from mcp_servers.common import (
-    SERVERS,
-    address,
-    chosen,
-    open_desk,
-    scenario,
-    serve,
-    tokens,
-)
+from mcp_servers.access import ISSUER_HOST, ISSUER_PORT, SECRETS, sign_in_check
+from mcp_servers.common import SERVERS, address, chosen, open_desk, scenario, serve
+from mcp_servers.issuer import Issuer, application
 
 
-async def run(names: list[str], known: dict[str, dict]) -> None:
+async def run(names: list[str], issuer: Issuer) -> None:
     seed, day = chosen()
     path = scenario(seed)
-    app = catalog.catalog(SERVERS)
-    settings = uvicorn.Config(app, catalog.HOST, catalog.PORT, log_level="warning")
-    running = [uvicorn.Server(settings).serve()]
+    issuer.save_secrets(SECRETS)
+    # Only this machine can connect, since tokens travel without encryption.
+    running = [
+        uvicorn.Server(uvicorn.Config(app, host, port, log_level="warning")).serve()
+        for app, host, port in (
+            (application(issuer), ISSUER_HOST, ISSUER_PORT),
+            (catalog.catalog(SERVERS), catalog.HOST, catalog.PORT),
+        )
+    ]
     for name in names:
-        desk = open_desk(name, path, day)
-        server = serve(name, desk, auth=StaticTokenVerifier(known))
-        # Only this machine can connect, since tokens travel without encryption.
         host, port = address(name)
+        auth = sign_in_check(name, f"http://{host}:{port}")
+        server = serve(name, open_desk(name, path, day), auth=auth)
         running.append(server.run_http_async(host=host, port=port, show_banner=False))
     await asyncio.gather(*running)
 
 
 def main() -> None:
     load_dotenv()
+    logging.basicConfig(format="%(asctime)s %(message)s")
+    logging.getLogger("mcp_servers").setLevel(logging.INFO)
     parser = argparse.ArgumentParser(
         prog="python -m mcp_servers",
-        description="Start the catalog and the MCP servers over HTTP.",
+        description="Start the local sign-in, the catalog, and the MCP servers.",
     )
     parser.add_argument("server", nargs="*", help=f"any of {', '.join(SERVERS)}")
     names = parser.parse_args().server or list(SERVERS)
     if unknown := set(names) - set(SERVERS):
         parser.error(f"no server named {', '.join(sorted(unknown))}")
-    known = tokens()
-    if not known:
-        raise SystemExit("Set a token for at least one caller. See docs/servers.md.")
     try:
-        asyncio.run(run(names, known))
+        asyncio.run(run(names, Issuer()))
     except KeyboardInterrupt:
         pass
 

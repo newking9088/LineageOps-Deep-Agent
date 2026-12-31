@@ -1,26 +1,21 @@
 import ast
-import asyncio
 import json
-import os
 import re
-import socket
 import subprocess
 import sys
 import tempfile
 import unittest
-import urllib.request
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
 
 import jsonschema
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from fastmcp.server.auth import StaticTokenVerifier
 
 from lineageops.generate import generate
-from mcp_servers.common import ACCESS, SERVERS, open_desks, serve, tokens
+from mcp_servers.access import ACCESS, APPS, PEOPLE, made_up_claims, may_use
+from mcp_servers.common import SERVERS, open_desks, serve
 from mcp_servers.database import create
 
 ROOT = Path(__file__).parents[1]
@@ -45,27 +40,88 @@ async def names(client: Client) -> set[str]:
     return {tool.name for tool in await client.list_tools()}
 
 
-class PermissionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_each_caller_sees_only_what_it_was_granted(self):
-        for caller, granted in ACCESS.items():
-            for name, own in OWN_TOOLS.items():
-                with self.subTest(caller=caller, server=name):
-                    async with Client(serve(name, DESKS[name], granted)) as client:
-                        self.assertEqual(await names(client), own & granted)
+EVERY = set().union(*OWN_TOOLS.values())
+MANAGER = made_up_claims("material-manager")
+BUYER = made_up_claims("buyer")
+REPORT = {
+    "azp": APPS["buyer-report"]["id"],
+    "idtyp": "app",
+    "roles": ["Orders.Read.All"],
+}
 
-    async def test_every_grant_names_a_tool_that_exists(self):
+
+def usable(claims: dict) -> set[str]:
+    return {tool for tool in EVERY if may_use(tool, claims)}
+
+
+class RuleTests(unittest.TestCase):
+    def test_a_person_can_use_what_their_role_allows(self):
+        self.assertEqual(usable(MANAGER), EVERY)
+        self.assertEqual(
+            usable(BUYER), {"list_shortages", "operation_shortages", "order_status"}
+        )
+
+    def test_a_program_alone_can_use_only_its_own_tools(self):
+        self.assertEqual(usable(REPORT), {"list_shortages", "order_status"})
+
+    def test_a_role_is_not_enough_without_a_known_program(self):
+        for program in ("unknown", None, APPS["lineageops-cli"]["id"]):
+            self.assertEqual(usable({**MANAGER, "azp": program}), set())
+            self.assertEqual(usable({**REPORT, "azp": program}), set())
+
+    def test_the_token_can_allow_less_than_the_role(self):
+        self.assertEqual(usable({**MANAGER, "scp": "order_status"}), {"order_status"})
+        self.assertEqual(usable({**MANAGER, "scp": ""}), set())
+
+    def test_the_two_kinds_of_role_and_token_do_not_mix(self):
+        refused = [
+            {**MANAGER, "roles": ["Orders.Read.All"]},
+            {**REPORT, "roles": ["MaterialManager"]},
+            # The agent may not act alone, and the report may not act for people.
+            {**REPORT, "azp": MANAGER["azp"]},
+            {**MANAGER, "azp": REPORT["azp"]},
+            # Neither kind, or both.
+            {k: v for k, v in MANAGER.items() if k != "scp"},
+            {**MANAGER, "idtyp": "app"},
+            {},
+        ]
+        for claims in refused:
+            with self.subTest(claims):
+                self.assertEqual(usable(claims), set())
+
+    def test_every_name_in_the_access_file_exists(self):
         self.assertEqual(set(SERVERS), set(OWN_TOOLS))
-        served = set().union(*OWN_TOOLS.values())
-        self.assertEqual(set().union(*ACCESS.values()), served)
+        for name, own in OWN_TOOLS.items():
+            self.assertEqual(set(APPS[name]["scopes"]), own)
+        self.assertLessEqual(set(ACCESS["programs"]), set(APPS))
+        granted = [*ACCESS["user_roles"].values(), *ACCESS["program_roles"].values()]
+        for program in ACCESS["programs"].values():
+            granted += program.values()
+        self.assertEqual(set().union(*granted), EVERY | {"ask"})
+        for person in PEOPLE.values():
+            self.assertLessEqual(set(person["roles"]), set(ACCESS["user_roles"]))
+        for app in APPS.values():
+            self.assertLessEqual(
+                set(app.get("roles", ())), set(ACCESS["program_roles"])
+            )
+        ids = [x["id"] for x in APPS.values()]
+        self.assertEqual(len(ids), len(set(ids)))
 
-    async def test_a_tool_that_was_not_granted_cannot_be_called(self):
-        async with Client(
-            serve("messages", DESKS["messages"], ACCESS["planner"])
-        ) as client:
+
+class PermissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_each_caller_sees_only_what_it_may_use(self):
+        for claims in (MANAGER, BUYER, REPORT):
+            for name, own in OWN_TOOLS.items():
+                with self.subTest(claims=claims, server=name):
+                    async with Client(serve(name, DESKS[name], claims)) as client:
+                        self.assertEqual(await names(client), own & usable(claims))
+
+    async def test_a_tool_that_is_not_allowed_cannot_be_called(self):
+        async with Client(serve("messages", DESKS["messages"], BUYER)) as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", ORDER)
 
-    async def test_nothing_is_granted_by_default(self):
+    async def test_nothing_is_allowed_by_default(self):
         async with Client(serve("planning", DESKS["planning"])) as client:
             self.assertEqual(await names(client), set())
             with self.assertRaises(ToolError):
@@ -73,8 +129,10 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tools_are_marked_as_read_only(self):
         for name, own in OWN_TOOLS.items():
-            async with Client(serve(name, DESKS[name], own)) as client:
-                for tool in await client.list_tools():
+            async with Client(serve(name, DESKS[name], MANAGER)) as client:
+                tools = await client.list_tools()
+                self.assertEqual({t.name for t in tools}, own)
+                for tool in tools:
                     self.assertTrue(tool.annotations.read_only_hint)
 
 
@@ -87,13 +145,13 @@ from datetime import date
 from blockbuster import blockbuster_ctx
 from pathlib import Path
 import sys
-from lineageops.agent import connect
+from lineageops.agent import connect, in_process
 from mcp_servers.common import open_desks, scenario
 
 async def call(desks):
-    [tool] = [t for t in await connect(desks, "planner") if t.name == "list_shortages"]
+    tools = await connect(in_process(desks, "material-manager"))
     with blockbuster_ctx():
-        await tool.ainvoke({})
+        await tools["list_shortages"].ainvoke({})
 
 asyncio.run(call(open_desks(scenario(1, Path(sys.argv[1])), date(2027, 4, 26))))
 """
@@ -106,9 +164,7 @@ asyncio.run(call(open_desks(scenario(1, Path(sys.argv[1])), date(2027, 4, 26))))
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_wrong_id_is_explained(self):
-        async with Client(
-            serve("planning", DESKS["planning"], ACCESS["planner"])
-        ) as client:
+        async with Client(serve("planning", DESKS["planning"], MANAGER)) as client:
             with self.assertRaisesRegex(ToolError, "no order"):
                 await client.call_tool("order_status", {"order_id": "PO-99999"})
 
@@ -116,75 +172,10 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
         broken = patch.object(
             type(DESKS["planning"]), "order_status", side_effect=OSError("secret")
         )
-        async with Client(
-            serve("planning", DESKS["planning"], ACCESS["planner"])
-        ) as client:
+        async with Client(serve("planning", DESKS["planning"], MANAGER)) as client:
             with broken, self.assertRaises(ToolError) as caught:
                 await client.call_tool("order_status", ORDER)
         self.assertNotIn("secret", str(caught.exception))
-
-
-class HttpTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        settings = {
-            "LINEAGEOPS_TOKEN_PLANNER": "planner-token",
-            "LINEAGEOPS_TOKEN_SUPPLIER_EVIDENCE": "supplier-token",
-        }
-        with patch.dict(os.environ, settings):
-            auth = StaticTokenVerifier(tokens())
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            port = free.getsockname()[1]
-        self.url = f"http://127.0.0.1:{port}/mcp"
-        # `granted` must not matter once there are tokens.
-        server = serve("messages", DESKS["messages"], OWN_TOOLS["messages"], auth=auth)
-        running = asyncio.create_task(
-            server.run_http_async(
-                show_banner=False, host="127.0.0.1", port=port, log_level="critical"
-            )
-        )
-
-        async def stop():
-            running.cancel()
-            await asyncio.gather(running, return_exceptions=True)
-
-        self.addAsyncCleanup(stop)
-        for _ in range(100):
-            try:
-                _, writer = await asyncio.open_connection("127.0.0.1", port)
-            except OSError:
-                await asyncio.sleep(0.1)
-            else:
-                writer.close()
-                return
-        self.fail("the server did not start")
-
-    async def test_the_token_decides_what_a_caller_may_use(self):
-        async with Client(self.url, auth="supplier-token") as client:
-            self.assertEqual(await names(client), OWN_TOOLS["messages"])
-            await client.call_tool("read_messages", ORDER)
-        async with Client(self.url, auth="planner-token") as client:
-            self.assertEqual(await names(client), set())
-            with self.assertRaises(ToolError):
-                await client.call_tool("read_messages", ORDER)
-
-    async def test_a_missing_or_wrong_token_is_turned_away(self):
-        for headers in ({}, {"Authorization": "Bearer wrong"}):
-            request = urllib.request.Request(self.url, b"{}", headers)
-            with self.subTest(headers), self.assertRaises(HTTPError) as caught:
-                await asyncio.to_thread(urllib.request.urlopen, request)
-            with caught.exception as refusal:
-                self.assertEqual(refusal.code, 401)
-
-
-class TokenTests(unittest.TestCase):
-    def test_two_callers_cannot_share_a_token(self):
-        same = {
-            "LINEAGEOPS_TOKEN_PLANNER": "same",
-            "LINEAGEOPS_TOKEN_ENGINEERING": "same",
-        }
-        with patch.dict(os.environ, same), self.assertRaises(ValueError):
-            tokens()
 
 
 class DescriptionTests(unittest.TestCase):
@@ -212,7 +203,8 @@ class DescriptionTests(unittest.TestCase):
                     entry["headers"]["Authorization"], r"^Bearer \$\{[A-Z_]+\}$"
                 )
                 variable = re.search(r"[A-Z_]{2,}", entry["headers"]["Authorization"])
-                self.assertIn(variable[0], (ROOT / ".env.example").read_text("utf-8"))
+                # The name that `lineageops.sign_in` sets.
+                self.assertEqual(variable[0], f"LINEAGEOPS_TOKEN_{name.upper()}")
 
 
 class SeparationTests(unittest.TestCase):
@@ -236,7 +228,12 @@ class SeparationTests(unittest.TestCase):
         for path in (ROOT / "src/lineageops").glob("*.py"):
             for name in self.imports(path):
                 if name.startswith("mcp_servers"):
-                    self.assertTrue(name.startswith("mcp_servers.common."), path.name)
+                    shared = ("mcp_servers.common.", "mcp_servers.access.")
+                    self.assertTrue(name.startswith(shared), path.name)
+
+    def test_the_buyer_report_uses_none_of_this_projects_code(self):
+        found = self.imports(ROOT / "examples/buyer_report.py")
+        self.assertFalse([n for n in found if n.startswith(("lineageops", "mcp_"))])
 
 
 if __name__ == "__main__":

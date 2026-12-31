@@ -1,0 +1,50 @@
+# Stands in for a company's directory, such as a Microsoft Entra ID tenant.
+# Every person, program, and ID here is made up. This file holds no secret.
+
+tenant = "8e497e52-26ca-5331-916f-fa52ccd0d8b7"
+
+[people.material-manager]
+oid = "4b831acb-eaa5-55da-bb86-56a26e14ca82"
+roles = ["MaterialManager"]
+
+[people.buyer]
+oid = "7664f93b-41f6-5d82-89c7-aaf677881fd7"
+roles = ["Buyer"]
+
+# Command line that signs a person in to the agent
+[apps.lineageops-cli]
+id = "c34e27b2-82cf-5679-92bc-a915658cb1d5"
+redirect = "http://localhost/callback"
+
+# The agent, with all its subagents
+[apps.lineageops-agent]
+id = "c4f9018f-8b68-559a-8fa2-b3ad1b791a91"
+confidential = true
+scopes = ["ask"]
+
+# Any MCP client that a person starts
+[apps.desktop-client]
+id = "46b2fd1d-e2c2-58af-89f8-9dd7d0fecdb1"
+redirect = "http://localhost/callback"
+
+# A report another team runs, with no person signed in
+[apps.buyer-report]
+id = "9527c1be-0adc-59bf-b9cd-b8179519f317"
+confidential = true
+oid = "2a1b950a-654e-5250-83ec-40772b08c3f6"
+roles = ["Orders.Read.All"]
+
+# MCP server
+[apps.planning]
+id = "c9217431-c86b-507f-a0fd-6a50cde3fc62"
+scopes = ["list_shortages", "operation_shortages", "order_status", "what_if_arrival"]
+
+# MCP server
+[apps.engineering]
+id = "ff0ead66-b5c5-5fab-a036-ac71ea27338d"
+scopes = ["find_alternates"]
+
+# MCP server
+[apps.messages]
+id = "99748ac9-e974-5b39-8bab-96ae75250ec9"
+scopes = ["read_messages", "check_claim"]

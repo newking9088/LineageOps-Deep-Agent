@@ -8,6 +8,7 @@ The agent can look things up and nothing else. It has no tool that changes a rec
 
 import argparse
 import asyncio
+import logging
 import os
 from datetime import date
 from functools import cache
@@ -19,6 +20,7 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
+from fastmcp import Client, FastMCP
 from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
@@ -27,7 +29,11 @@ from lineageops import tracing
 from lineageops.budget import Budget
 from lineageops.desk import Reader
 from lineageops.guard import AllowedTools, SpendingCap
-from mcp_servers.common import ACCESS, SERVERS, chosen, open_desks, scenario, serve
+from lineageops.sign_in import SignInError, signed_in
+from mcp_servers.access import PEOPLE, made_up_claims
+from mcp_servers.common import SERVERS, chosen, open_desks, scenario, serve
+
+log = logging.getLogger(__name__)
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
@@ -44,8 +50,19 @@ FILE_TOOLS = {
 }
 
 # The tools each agent has. A test compares this with what the model is offered.
-# `task` hands work to a subagent. The servers check the others again on each call.
-TOOLS = {**ACCESS, "planner": ACCESS["planner"] | {"task"}}
+# `task` hands work to a subagent. The servers cannot tell the agents apart, because
+# all of them sign in as one program. So these limits are the agent's own.
+TOOLS = {
+    "planner": {
+        "list_shortages",
+        "operation_shortages",
+        "order_status",
+        "what_if_arrival",
+        "task",
+    },
+    "supplier-evidence": {"order_status", "read_messages", "check_claim"},
+    "engineering": {"operation_shortages", "find_alternates"},
+}
 
 PLANNER = """You help a material manager decide which late part to chase first.
 
@@ -77,16 +94,26 @@ alternates with their revision and spare stock. If there are none, say so. Never
 suggest a part that the tool does not list."""
 
 
-async def connect(desks: dict[str, Reader], agent: str) -> list[BaseTool]:
-    """Get the tools that the servers grant one agent."""
-    found = []
-    for name in SERVERS:
-        async with MCPAdapter(serve(name, desks[name], ACCESS[agent])) as adapter:
-            found += await adapter.list_tools()
+def in_process(desks: dict[str, Reader], person: str) -> dict[str, FastMCP]:
+    """Run the servers here, with the same rules, as if a person had signed in."""
+    if person not in PEOPLE:
+        raise ValueError(f"LINEAGEOPS_PERSON must be one of {', '.join(PEOPLE)}")
+    claims = made_up_claims(person)
+    return {name: serve(name, desks[name], claims) for name in SERVERS}
+
+
+async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
+    """Get the tools that the servers let this person use through the agent."""
+    found = {}
+    for server in servers.values():
+        async with MCPAdapter(server) as adapter:
+            found |= {tool.name: tool for tool in await adapter.list_tools()}
     return found
 
 
-async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
+async def build(
+    servers: dict[str, FastMCP | Client], model: BaseChatModel, budget: Budget
+):
     """Build the planner. Every agent gets only the tools named in `TOOLS`."""
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
@@ -96,7 +123,21 @@ async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
-    tools = {agent: await connect(desks, agent) for agent in ACCESS}
+    found = await connect(servers)
+    tools = {
+        agent: [tool for name, tool in found.items() if name in allowed]
+        for agent, allowed in TOOLS.items()
+    }
+
+    # Without this, "not allowed to look" is reported as "nothing was found".
+    missing = sorted(set().union(*TOOLS.values()) - {"task"} - set(found))
+    note = (
+        f"\n\nThe person asking is not allowed to use {', '.join(missing)}. When an "
+        "answer needs one of these, say that they lack permission. Never say that "
+        "nothing was found."
+        if missing
+        else ""
+    )
 
     def limits(agent: str) -> list:
         return [AllowedTools(TOOLS[agent]), SpendingCap(budget, MAX_OUTPUT_TOKENS)]
@@ -106,7 +147,7 @@ async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
         create_deep_agent,
         model=model,
         tools=tools["planner"],
-        system_prompt=PLANNER,
+        system_prompt=PLANNER + note,
         middleware=limits("planner"),
         subagents=[
             {
@@ -114,7 +155,7 @@ async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
                 "description": (
                     "Reports what suppliers said about given order IDs, with quotes."
                 ),
-                "system_prompt": SUPPLIER,
+                "system_prompt": SUPPLIER + note,
                 "tools": tools["supplier-evidence"],
                 "middleware": limits("supplier-evidence"),
             },
@@ -123,7 +164,7 @@ async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
                 "description": (
                     "Finds approved alternates. Give it the unit, operation, and part."
                 ),
-                "system_prompt": ENGINEERING,
+                "system_prompt": ENGINEERING + note,
                 "tools": tools["engineering"],
                 "middleware": limits("engineering"),
             },
@@ -133,8 +174,15 @@ async def build(desks: dict[str, Reader], model: BaseChatModel, budget: Budget):
     return graph.with_config({"recursion_limit": MAX_STEPS})
 
 
+def sign_in_mode() -> str:
+    mode = os.environ.get("LINEAGEOPS_SIGN_IN") or "none"
+    if mode not in ("none", "local"):
+        raise ValueError("LINEAGEOPS_SIGN_IN must be none or local")
+    return mode
+
+
 @cache
-def _set_up(seed: int, day: date) -> tuple[dict[str, Reader], BaseChatModel, Budget]:
+def _model() -> tuple[BaseChatModel, Budget]:
     from langchain_openai import ChatOpenAI
 
     # Here, so that Studio's traces are masked too.
@@ -149,18 +197,32 @@ def _set_up(seed: int, day: date) -> tuple[dict[str, Reader], BaseChatModel, Bud
     model = ChatOpenAI(
         model=MODEL, max_tokens=MAX_OUTPUT_TOKENS, timeout=60, max_retries=0
     )
-    return open_desks(scenario(seed), day), model, budget
+    return model, budget
+
+
+@cache
+def _desks(seed: int, day: date) -> dict[str, Reader]:
+    return open_desks(scenario(seed), day)
 
 
 async def make_graph():
     """Build the agent for Studio, on the invented scenario named in the settings."""
+    if sign_in_mode() != "none":
+        # Studio builds the agent often, and has no person to ask.
+        raise SignInError("Studio works only with LINEAGEOPS_SIGN_IN=none.")
+    person = os.environ.get("LINEAGEOPS_PERSON") or "material-manager"
+    log.warning("Nobody signed in. Running as the made-up %s.", person)
     # In a thread, since this reads and writes files.
-    parts = await asyncio.to_thread(_set_up, *chosen())
-    return await build(*parts)
+    desks = await asyncio.to_thread(_desks, *chosen())
+    return await build(in_process(desks, person), *await asyncio.to_thread(_model))
 
 
-async def ask(question: str) -> str:
-    agent = await make_graph()
+async def ask(question: str, person: str | None = None) -> str:
+    if sign_in_mode() == "local":
+        servers = await signed_in(person)
+        agent = await build(servers, *await asyncio.to_thread(_model))
+    else:
+        agent = await make_graph()
     result = await agent.ainvoke({"messages": [("user", question)]})
     return result["messages"][-1].text
 
@@ -172,8 +234,19 @@ def main() -> None:
     os.environ["LANGSMITH_PROJECT"] = "lineageops"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question")
+    parser.add_argument(
+        "--as",
+        dest="person",
+        choices=PEOPLE,
+        help="sign in as this made-up person without the browser",
+    )
     args = parser.parse_args()
-    print(asyncio.run(ask(args.question)))
+    if args.person and sign_in_mode() == "none":
+        parser.error("--as needs LINEAGEOPS_SIGN_IN=local")
+    try:
+        print(asyncio.run(ask(args.question, args.person)))
+    except SignInError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":
