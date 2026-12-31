@@ -121,7 +121,9 @@ class AgentCase(unittest.TestCase):
     def recovery(self, desks=COMPANY, person="material-manager") -> list:
         return action_tools(desks["engineering"], self.actions, made_up_claims(person))
 
-    def run_agent(self, replies, desks=None, limit=1.0, person="material-manager"):
+    def run_agent(
+        self, replies, desks=None, limit=1.0, person="material-manager", thread=""
+    ):
         model = Scripted(replies=replies)
         budget = Budget(self.spend, limit, "gpt-6-luna")
 
@@ -134,7 +136,8 @@ class AgentCase(unittest.TestCase):
                 budget,
             )
             # Tools served over MCP can only be called asynchronously.
-            return await agent.ainvoke({"messages": [("user", "What should I chase?")]})
+            asked = {"messages": [("user", "What should I chase?")]}
+            return await agent.ainvoke(asked, {"configurable": {"thread_id": thread}})
 
         result = asyncio.run(run())
         return model, result["messages"], budget

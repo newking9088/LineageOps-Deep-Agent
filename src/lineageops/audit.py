@@ -9,7 +9,9 @@ import asyncio
 import json
 import sqlite3
 import sys
-from contextlib import closing
+import time
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -36,6 +38,14 @@ COLUMNS = (
 )
 MOST = 20_000
 """The longest input kept whole. A caller could otherwise fill the disk."""
+
+
+CALL: ContextVar[dict] = ContextVar("lineageops_call", default={})
+"""The run and call ID of the tool call being made, to send to the server."""
+
+
+def milliseconds(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 def digest(value) -> str:
@@ -125,11 +135,14 @@ class Trail:
     caller: str
     program: str = ""
 
-    def write(self, **event) -> None:
+    @staticmethod
+    def run() -> str:
         # The same name that the checkpoints use, so a paused run stays one run.
-        run = get_config().get("configurable", {}).get("thread_id", "")
+        return get_config().get("configurable", {}).get("thread_id", "")
+
+    def write(self, **event) -> None:
         self.log.write(
-            run=run,
+            run=self.run(),
             caller=self.caller,
             program=self.program,
             **event,
@@ -171,7 +184,7 @@ class AuditTrail(AgentMiddleware):
     async def aafter_agent(self, state, runtime):
         await asyncio.to_thread(self.after_agent, state, runtime)
 
-    def _model(self, request, response=None, error=None) -> None:
+    def _model(self, request, started, response=None, error=None) -> None:
         model = request.model
         asked = getattr(model, "model_name", None) or type(model).__name__
         event = {
@@ -186,8 +199,13 @@ class AuditTrail(AgentMiddleware):
                 ),
             },
         }
+        event["duration_ms"] = milliseconds(started)
         if error is not None:
-            self._write(**event, outcome=f"failed: {type(error).__name__}")
+            self._write(
+                **event,
+                outcome=f"failed: {type(error).__name__}",
+                attempts=getattr(error, "attempts", 1),
+            )
             return
         [reply] = response.result[-1:]
         self._write(
@@ -196,29 +214,32 @@ class AuditTrail(AgentMiddleware):
             model_version=reply.response_metadata.get("model_name", "not reported"),
             usage=getattr(reply, "usage_metadata", None),
             tools_called=[call["name"] for call in getattr(reply, "tool_calls", [])],
+            attempts=reply.response_metadata.get("attempts", 1),
         )
 
     def wrap_model_call(self, request, handler):
+        started = time.perf_counter()
         try:
             response = handler(request)
         except Exception as error:
-            self._model(request, error=error)
+            self._model(request, started, error=error)
             raise
-        self._model(request, response)
+        self._model(request, started, response)
         return response
 
     async def awrap_model_call(self, request, handler):
+        started = time.perf_counter()
         try:
             response = await handler(request)
         except Exception as error:
-            await asyncio.to_thread(self._model, request, None, error)
+            await asyncio.to_thread(self._model, request, started, None, error)
             raise
-        await asyncio.to_thread(self._model, request, response)
+        await asyncio.to_thread(self._model, request, started, response)
         return response
 
-    def _tool(self, request, result=None, error=None) -> None:
+    def _tool(self, request, started, result=None, error=None) -> None:
         call = request.tool_call
-        details = {"call": call["id"]}
+        details = {"call": call["id"], "duration_ms": milliseconds(started)}
         if isinstance(error, GraphInterrupt):
             outcome = "waiting for a person"
         elif error is not None:
@@ -236,22 +257,34 @@ class AuditTrail(AgentMiddleware):
             **details,
         )
 
-    def wrap_tool_call(self, request, handler):
+    @contextmanager
+    def _calling(self, request):
+        """Name the run and call for whatever sends this call on."""
+        ids = {"run": self.trail.run(), "call": request.tool_call["id"]}
+        token = CALL.set(ids)
         try:
-            result = handler(request)
-        except (Exception, GraphBubbleUp) as error:
-            self._tool(request, error=error)
-            raise
-        self._tool(request, result)
+            yield time.perf_counter()
+        finally:
+            CALL.reset(token)
+
+    def wrap_tool_call(self, request, handler):
+        with self._calling(request) as started:
+            try:
+                result = handler(request)
+            except (Exception, GraphBubbleUp) as error:
+                self._tool(request, started, error=error)
+                raise
+        self._tool(request, started, result)
         return result
 
     async def awrap_tool_call(self, request, handler):
-        try:
-            result = await handler(request)
-        except (Exception, GraphBubbleUp) as error:
-            await asyncio.to_thread(self._tool, request, None, error)
-            raise
-        await asyncio.to_thread(self._tool, request, result)
+        with self._calling(request) as started:
+            try:
+                result = await handler(request)
+            except (Exception, GraphBubbleUp) as error:
+                await asyncio.to_thread(self._tool, request, started, None, error)
+                raise
+        await asyncio.to_thread(self._tool, request, started, result)
         return result
 
 

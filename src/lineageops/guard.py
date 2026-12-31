@@ -93,30 +93,37 @@ class SpendingCap(AgentMiddleware):
     def _fail(self, token: str, error: Exception) -> None:
         self.budget.fail(token, charged=not refused(error))
 
+    @staticmethod
+    def _counted(response, attempts: int):
+        response.result[-1].response_metadata["attempts"] = attempts
+        return response
+
     def wrap_model_call(self, request, handler):
-        for wait in (*RETRY_WAITS, None):
+        for attempt, wait in enumerate((*RETRY_WAITS, None), 1):
             token = self._reserve(request)
             try:
                 response = handler(request)
             except Exception as error:
                 self._fail(token, error)
                 if wait is None or not passing(error):
+                    error.attempts = attempt
                     raise
                 time.sleep(wait)
                 continue
             self._settle(token, response)
-            return response
+            return self._counted(response, attempt)
 
     async def awrap_model_call(self, request, handler):
-        for wait in (*RETRY_WAITS, None):
+        for attempt, wait in enumerate((*RETRY_WAITS, None), 1):
             token = await asyncio.to_thread(self._reserve, request)
             try:
                 response = await handler(request)
             except Exception as error:
                 await asyncio.to_thread(self._fail, token, error)
                 if wait is None or not passing(error):
+                    error.attempts = attempt
                     raise
                 await asyncio.sleep(wait)
                 continue
             await asyncio.to_thread(self._settle, token, response)
-            return response
+            return self._counted(response, attempt)

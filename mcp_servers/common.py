@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import time
 from collections.abc import Callable
 from datetime import date
 from importlib import import_module
@@ -16,7 +17,7 @@ from fastmcp.server.auth import AuthContext, AuthProvider
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware
 
-from lineageops.audit import Audit, digest
+from lineageops.audit import Audit, digest, milliseconds
 from lineageops.desk import NotFound, Reader, records_line
 from mcp_servers import database
 from mcp_servers.access import caller_id, may_use
@@ -77,7 +78,17 @@ class LogCalls(Middleware):
     def __init__(self, name: str, desk: Reader, log: Audit, claims: dict | None):
         self.name, self.desk, self.log, self.claims = name, desk, log, claims
 
-    def _write(self, call, claims: dict, outcome: str, result=None) -> None:
+    @staticmethod
+    def _ids(context) -> dict:
+        """The run and call that the caller names. It is their word only."""
+        request = context.fastmcp_context and context.fastmcp_context.request_context
+        named = (getattr(request, "meta", None) or {}).get("lineageops")
+        named = named if isinstance(named, dict) else {}
+        return {k: str(named.get(k) or "")[:200] for k in ("run", "call")}
+
+    def _write(
+        self, call, claims: dict, outcome: str, started: float, ids: dict, result=None
+    ) -> None:
         self.log.write(
             source=f"{self.name} server",
             event="tool",
@@ -86,6 +97,8 @@ class LogCalls(Middleware):
             program=claims.get("azp", ""),
             inputs=call.arguments,
             outcome=outcome,
+            duration_ms=milliseconds(started),
+            **ids,
             scenario=self.desk.name,
             # With the inputs, this is enough to work the result out again.
             data_version=self.desk.version,
@@ -97,16 +110,17 @@ class LogCalls(Middleware):
         token = get_access_token()
         claims = (token.claims if token else self.claims) or {}
         call = context.message
+        started, ids = time.perf_counter(), self._ids(context)
         try:
             result = await call_next(context)
         except Exception as error:
             # The library reports a tool that is not allowed as one that is not there.
             refused = isinstance(error, NotFoundError)
             outcome = "refused" if refused else f"failed: {type(error).__name__}"
-            await asyncio.to_thread(self._write, call, claims, outcome)
+            await asyncio.to_thread(self._write, call, claims, outcome, started, ids)
             raise
         found = result.structured_content
-        await asyncio.to_thread(self._write, call, claims, "ok", found)
+        await asyncio.to_thread(self._write, call, claims, "ok", started, ids, found)
         return result
 
 

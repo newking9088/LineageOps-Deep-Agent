@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx2
 from fastmcp import Client
 
+from lineageops.mcp_client import TracedClient
 from mcp_servers.access import APPS, PEOPLE, SECRETS, SIGN_IN, scope, verifier
 from mcp_servers.common import CATALOG, SERVERS
 
@@ -185,7 +186,7 @@ async def signed_in(person: str | None = None) -> tuple[dict[str, Client], dict]
     for name, url in addresses.items():
         auth = OnBehalf(name, token)
         await auth.current()
-        clients[name] = Client(url, auth=auth, timeout=CALL_SECONDS)
+        clients[name] = TracedClient(url, auth=auth, timeout=CALL_SECONDS)
     return clients, checked.claims
 
 

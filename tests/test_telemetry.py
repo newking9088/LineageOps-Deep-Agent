@@ -5,11 +5,12 @@ import os
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from lineageops import telemetry, tracing
 from lineageops.budget import Budget
@@ -103,6 +104,45 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(span.attributes["app.outcome"], "accepted")
         (scope,) = self.reader.get_metrics_data().resource_metrics[0].scope_metrics
         self.assertIn("app.claims.checked", [m.name for m in scope.metrics])
+
+    def test_an_agent_run_is_one_trace_without_message_text(self):
+        handler = telemetry.AgentSpans()
+        ids = [uuid.uuid4() for _ in range(5)]
+        run, tool, sub, chat, failed = ids
+        config = {"thread_id": "person-id:thread-1"}
+        handler.on_chain_start(None, {}, run_id=run, metadata=config)
+        handler.on_tool_start(
+            {"name": "task"},
+            SECRET,
+            run_id=tool,
+            parent_run_id=run,
+            inputs={"subagent_type": "engineering", "description": SECRET},
+        )
+        handler.on_chain_start(None, {}, run_id=sub, parent_run_id=tool)
+        handler.on_chat_model_start(
+            None, [], run_id=chat, parent_run_id=sub, metadata={}
+        )
+        handler.on_llm_error(ValueError(SECRET), run_id=chat)
+        handler.on_tool_start(
+            {"name": "find_alternates"}, SECRET, run_id=failed, parent_run_id=sub
+        )
+        answer = ToolMessage(SECRET, tool_call_id="c1", status="error")
+        handler.on_tool_end(answer, run_id=failed, parent_run_id=sub)
+        handler.on_chain_end({}, run_id=sub)
+        handler.on_tool_end(SECRET, run_id=tool)
+        handler.on_chain_end({}, run_id=run)
+
+        found = {s.name: s for s in self.spans.get_finished_spans()}
+        root = found["invoke_agent lineageops"]
+        delegated = found["invoke_agent engineering"]
+        self.assertEqual(delegated.parent.span_id, root.context.span_id)
+        for name in ("chat unknown", "execute_tool find_alternates"):
+            self.assertEqual(found[name].parent.span_id, delegated.context.span_id)
+            self.assertEqual(found[name].status.status_code.name, "ERROR")
+        self.assertEqual(root.attributes["app.run.id"], "thread-1")
+        for span in found.values():
+            self.assertNotIn("SECRET-PHRASE", span.to_json())
+            self.assertNotIn("person-id", span.to_json())
 
     def test_a_model_call_gets_a_child_span_and_token_counts(self):
         usage = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}

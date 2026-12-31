@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from importlib.metadata import version
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langgraph.errors import GraphBubbleUp
 
 SERVICE_NAME = "lineageops"
 # The SDK's default histogram buckets suit milliseconds. These durations are in seconds.
@@ -181,10 +182,11 @@ def trace_id() -> str:
     return format(context.trace_id, "032x") if context.is_valid else ""
 
 
-def _mark_failed(span, error: BaseException) -> None:
+def _mark_failed(span, error: BaseException | str) -> None:
     from opentelemetry.trace import StatusCode
 
-    span.set_attribute("error.type", type(error).__name__)
+    kind = error if isinstance(error, str) else type(error).__name__
+    span.set_attribute("error.type", kind)
     span.set_status(StatusCode.ERROR)
 
 
@@ -242,6 +244,114 @@ class SpanHandler(BaseCallbackHandler):
             time.perf_counter() - started, model | failed
         )
         span.end()
+
+
+class AgentSpans(SpanHandler):
+    """Spans for a whole agent run: the planner, its subagents, tools, and models.
+
+    Only names, IDs, counts, and error types are recorded, never text.
+    """
+
+    def __init__(self) -> None:
+        """Also track which run started which, to nest the spans."""
+        super().__init__()
+        self._parents: dict = {}
+        self._open: dict = {}  # run ID to the span of an agent or a tool
+
+    def _parent(self, run_id):
+        """The context of the nearest run above that has a span."""
+        from opentelemetry import trace
+
+        while run_id is not None:
+            if entry := self._open.get(run_id) or self._spans.get(run_id):
+                return trace.set_span_in_context(entry[0])
+            run_id = self._parents.get(run_id)
+        return None
+
+    def _start(self, name, run_id, parent_run_id, attributes) -> None:
+        span = _tracer.start_span(
+            name, context=self._parent(parent_run_id), attributes=attributes
+        )
+        self._open[run_id] = (span,)
+
+    def on_chain_start(
+        self, serialized, inputs, *, run_id, parent_run_id=None, metadata=None, **kwargs
+    ):
+        """Start the span of a run. Steps inside it get none."""
+        self._parents[run_id] = parent_run_id
+        if parent_run_id is None:
+            # The thread's name starts with who asked, which is not exported.
+            thread = str((metadata or {}).get("thread_id", "")).split(":")[-1]
+            self._start("invoke_agent lineageops", run_id, None, {"app.run.id": thread})
+
+    def on_chain_end(self, outputs, *, run_id, **kwargs):
+        """End the run's span, if it has one."""
+        self._close(run_id)
+
+    def on_chain_error(self, error, *, run_id, **kwargs):
+        """End the run's span as failed."""
+        self._close(run_id, error)
+
+    def on_tool_start(
+        self,
+        serialized,
+        input_str,
+        *,
+        run_id,
+        parent_run_id=None,
+        inputs=None,
+        tool_call_id=None,
+        **kwargs,
+    ):
+        """Start a span for a tool call. A task is a subagent's run."""
+        self._parents[run_id] = parent_run_id
+        tool = (serialized or {}).get("name", "unknown")
+        attributes = {"gen_ai.tool.name": tool}
+        if tool_call_id:
+            attributes["gen_ai.tool.call.id"] = tool_call_id
+        name = f"execute_tool {tool}"
+        agent = (inputs or {}).get("subagent_type")
+        if tool == "task" and agent in ("supplier-evidence", "engineering"):
+            name = f"invoke_agent {agent}"
+        self._start(name, run_id, parent_run_id, attributes)
+
+    def on_tool_end(self, output, *, run_id, **kwargs):
+        """End a tool span. A tool can fail and still return a message."""
+        failed = getattr(output, "status", None) == "error"
+        self._close(run_id, "ToolError" if failed else None)
+
+    def on_tool_error(self, error, *, run_id, **kwargs):
+        """End a tool span as failed."""
+        self._close(run_id, error)
+
+    def on_chat_model_start(
+        self, serialized, messages, *, run_id, parent_run_id=None, **kwargs
+    ):
+        """Start a model span under the agent that made the call."""
+        from opentelemetry import context
+
+        self._parents[run_id] = parent_run_id
+        parent = self._parent(parent_run_id)
+        token = context.attach(parent) if parent else None
+        try:
+            super().on_chat_model_start(serialized, messages, run_id=run_id, **kwargs)
+        finally:
+            if token:
+                context.detach(token)
+
+    def _close(self, run_id, error: BaseException | str | None = None) -> None:
+        entry = self._open.pop(run_id, None)
+        if entry is None:
+            return
+        # A pause for a person is raised as an error, and is not one.
+        if error is not None and not isinstance(error, GraphBubbleUp):
+            _mark_failed(entry[0], error)
+        entry[0].end()
+
+
+def agent_callbacks() -> list:
+    """Return the handlers to attach to the agent."""
+    return [AgentSpans()] if _tracer is not None else []
 
 
 def callbacks() -> list:

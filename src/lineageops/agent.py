@@ -35,13 +35,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
-from lineageops import recorded, tracing
+from lineageops import recorded, telemetry, tracing
 from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, AuditTrail, Trail
 from lineageops.budget import Budget
 from lineageops.desk import EngineeringDesk, Reader
 from lineageops.grounding import Answer, CheckedAnswer, Evidence
 from lineageops.guard import AllowedTools, SpendingCap
+from lineageops.mcp_client import TracedClient
 from lineageops.sign_in import SignInError, signed_in
 from mcp_servers.access import PEOPLE, caller_id, made_up_claims
 from mcp_servers.common import (
@@ -178,7 +179,8 @@ async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
     """Get the tools that the servers let this person use through the agent."""
     found = {}
     for server in servers.values():
-        async with MCPAdapter(server) as adapter:
+        client = server if isinstance(server, Client) else TracedClient(server)
+        async with MCPAdapter(client) as adapter:
             offered = {tool.name: tool for tool in await adapter.list_tools()}
         if twice := sorted(set(found) & set(offered)):
             # One would replace the other, and nothing would say which answered.
@@ -277,7 +279,9 @@ async def build(
         checkpointer=checkpointer,
     )
     graph.step_timeout = STEP_SECONDS
-    return graph.with_config({"recursion_limit": MAX_STEPS})
+    return graph.with_config(
+        {"recursion_limit": MAX_STEPS, "callbacks": telemetry.agent_callbacks()}
+    )
 
 
 def sign_in_mode() -> str:
@@ -293,6 +297,7 @@ def _model() -> tuple[BaseChatModel, Budget]:
 
     # Here, so that Studio's traces are masked too.
     tracing.configure()
+    telemetry.configure()
     budget = Budget(
         Path("data/spend.sqlite3"),
         float(os.environ.get("LINEAGEOPS_BUDGET_USD", "5")),

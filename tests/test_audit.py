@@ -117,6 +117,23 @@ class AgentLogTests(AgentCase):
         self.assertIn(ORDER, line(found[4]))
         self.assertEqual({e["caller"] for e in found}, {"tenant/person", WHO})
 
+    def test_both_sides_of_a_call_carry_the_run_the_call_and_the_time(self):
+        for thread in ("one", "two"):
+            asked = [call("order_status", order_id=ORDER), AIMessage("Done.")]
+            self.run_agent(asked, thread=thread)
+        found = self.log.events()
+        tools = [e for e in found if e["event"] == "tool"]
+        for thread in ("one", "two"):
+            ours, theirs = sorted(
+                (e for e in tools if e["run"] == thread), key=lambda e: e["source"]
+            )
+            self.assertEqual(theirs["source"], "planning server")
+            self.assertEqual(ours["details"]["call"], theirs["details"]["call"])
+            for event in (ours, theirs):
+                self.assertGreaterEqual(event["details"]["duration_ms"], 0)
+        model = next(e for e in found if e["event"] == "model")
+        self.assertEqual(model["details"]["attempts"], 1)
+
     def test_refused_failed_and_empty_results_are_logged(self):
         self.run_agent(
             [

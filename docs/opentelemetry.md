@@ -1,6 +1,6 @@
 # OpenTelemetry and LangSmith
 
-Claim extraction can send data to LangSmith, to any backend that accepts OpenTelemetry, to both, or to neither.
+Claim extraction and the agent command can send data to LangSmith, to any backend that accepts OpenTelemetry, to both, or to neither.
 
 | Question | Look in |
 |---|---|
@@ -55,6 +55,8 @@ To use your own backend, point the endpoint at it and set `OTEL_EXPORTER_OTLP_HE
 | Traces | An `invoke_workflow claim_extraction` span for each message, with `app.message.id` and `app.outcome` (`accepted`, `rejected`, or `failed`). A `chat <model>` span inside it, with the model and token counts |
 | Metrics | `app.workflow.duration`, `app.claims.checked`, `gen_ai.client.inference.duration`, and input and output token counters |
 | Logs | One line for each message with its ID and result. For exceptions, only the type |
+
+An agent run is one trace: an `invoke_agent lineageops` span with the thread ID, a `chat <model>` span for each model call, an `execute_tool <name>` span for each tool call, and an `invoke_agent <subagent>` span around each subagent's work. Failed calls are marked with the error's type. The servers make no spans of their own, so a server call's time includes the trip to it.
 
 A saved answer is reused without a model call, so that message has no `chat` span and no LangSmith run.
 

@@ -15,9 +15,9 @@ This shows the newest 50 events. Use `--last 200` for more, `--run <thread>` for
 | Event | Written by | Holds |
 |---|---|---|
 | `question` | The agent, and each subagent when it gets a task | The full text and the project's version |
-| `model` | The agent and each subagent | The model asked for, the version that the provider reports, token counts, and which tools the model called |
-| `tool` | The agent or subagent that called it | The tool, its inputs, and `ok`, `error`, or `waiting for a person` |
-| `tool` | The server that ran it | The same call as the server saw it, and `ok`, `refused`, or `failed` |
+| `model` | The agent and each subagent | The model asked for, the version that the provider reports, token counts, which tools the model called, the time taken, and the number of attempts |
+| `tool` | The agent or subagent that called it | The tool, its inputs, `ok`, `error`, or `waiting for a person`, the call ID, and the time taken |
+| `tool` | The server that ran it | The same call as the server saw it, `ok`, `refused`, or `failed`, the time taken, and the run and call ID that the caller sent |
 | `answer` | The agent and each subagent | The full text, or `empty`. `incomplete` when the planner had no checked answer |
 | `proposal` | The approval code | The exact action, the agent's reason, and the version of the records |
 | `decision` | The approval code | The exact action, and `recorded`, `rejected`, or `refused` with the reason |
@@ -36,8 +36,8 @@ A tool call by the agent appears twice, once from each side. The server's event 
 
 - Questions, tool inputs, and answers are kept in full, up to 20,000 characters. They can hold personal data if someone types it, and an answer can quote a supplier.
 - Someone who controls the computer can replace the file. A company would send events to a system that the agent's owners cannot change.
-- A server's event has no run name, because the agent does not send it one. Match the two sides by time, person, tool, and inputs.
+- A server records the run and call ID that the caller sends, so match the two sides by the call ID. The IDs are the caller's word. Another MCP client sends none.
 - A request with no valid token is refused before it names a tool, so it is not logged here.
 - An event is written before an approved action is saved. After a crash between the two, the log can hold a decision that was not saved. Repeating the decision logs it again.
-- A failed model call that is tried again is one event. The spending record counts each attempt.
+- A model call that is tried again is one event, with the number of attempts. The time covers all of them.
 - Nothing deletes old events.
