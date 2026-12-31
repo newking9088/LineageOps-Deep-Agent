@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lineageops"]
+packages = ["src/lineageops", "mcp_servers"]
 
 [project]
 name = "lineageops"

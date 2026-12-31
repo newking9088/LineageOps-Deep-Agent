@@ -27,7 +27,7 @@ from lineageops import tracing
 from lineageops.budget import Budget
 from lineageops.desk import Desk, chosen, open_desk
 from lineageops.guard import AllowedTools, SpendingCap
-from lineageops.servers import GRANTS, SERVERS, serve
+from mcp_servers.common import ACCESS, SERVERS, serve
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
@@ -45,7 +45,7 @@ FILE_TOOLS = {
 
 # The tools each agent has. A test compares this with what the model is offered.
 # `task` hands work to a subagent. The servers check the others again on each call.
-TOOLS = {**GRANTS, "planner": GRANTS["planner"] | {"task"}}
+TOOLS = {**ACCESS, "planner": ACCESS["planner"] | {"task"}}
 
 PLANNER = """You help a material manager decide which late part to chase first.
 
@@ -81,7 +81,7 @@ async def connect(desk: Desk, agent: str) -> list[BaseTool]:
     """Get the tools that the servers grant one agent."""
     found = []
     for name in SERVERS:
-        async with MCPAdapter(serve(name, desk, GRANTS[agent])) as adapter:
+        async with MCPAdapter(serve(name, desk, ACCESS[agent])) as adapter:
             found += await adapter.list_tools()
     return found
 
@@ -96,7 +96,7 @@ async def build(desk: Desk, model: BaseChatModel, budget: Budget):
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
-    tools = {agent: await connect(desk, agent) for agent in GRANTS}
+    tools = {agent: await connect(desk, agent) for agent in ACCESS}
 
     def limits(agent: str) -> list:
         return [AllowedTools(TOOLS[agent]), SpendingCap(budget, MAX_OUTPUT_TOKENS)]

@@ -1,21 +1,27 @@
+import ast
 import asyncio
+import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import unittest
 import urllib.request
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+import jsonschema
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import StaticTokenVerifier
 
 from lineageops.desk import open_desk
-from lineageops.servers import GRANTS, SERVERS, serve, tokens
+from mcp_servers.common import ACCESS, SERVERS, serve, tokens
 
+ROOT = Path(__file__).parents[1]
 DESK = open_desk(1, date(2027, 4, 26))
 OWN_TOOLS = {
     "planning": {
@@ -37,7 +43,7 @@ async def names(client: Client) -> set[str]:
 
 class PermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_each_caller_sees_only_what_it_was_granted(self):
-        for caller, granted in GRANTS.items():
+        for caller, granted in ACCESS.items():
             for name, own in OWN_TOOLS.items():
                 with self.subTest(caller=caller, server=name):
                     async with Client(serve(name, DESK, granted)) as client:
@@ -46,10 +52,10 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_every_grant_names_a_tool_that_exists(self):
         self.assertEqual(set(SERVERS), set(OWN_TOOLS))
         served = set().union(*OWN_TOOLS.values())
-        self.assertEqual(set().union(*GRANTS.values()), served)
+        self.assertEqual(set().union(*ACCESS.values()), served)
 
     async def test_a_tool_that_was_not_granted_cannot_be_called(self):
-        async with Client(serve("messages", DESK, GRANTS["planner"])) as client:
+        async with Client(serve("messages", DESK, ACCESS["planner"])) as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", ORDER)
 
@@ -89,13 +95,13 @@ asyncio.run(call(open_desk(1, date(2027, 4, 26))))
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_wrong_id_is_explained(self):
-        async with Client(serve("planning", DESK, GRANTS["planner"])) as client:
+        async with Client(serve("planning", DESK, ACCESS["planner"])) as client:
             with self.assertRaisesRegex(ToolError, "no order"):
                 await client.call_tool("order_status", {"order_id": "PO-99999"})
 
     async def test_an_unexpected_error_shows_no_details(self):
         broken = patch.object(type(DESK), "order_status", side_effect=OSError("secret"))
-        async with Client(serve("planning", DESK, GRANTS["planner"])) as client:
+        async with Client(serve("planning", DESK, ACCESS["planner"])) as client:
             with broken, self.assertRaises(ToolError) as caught:
                 await client.call_tool("order_status", ORDER)
         self.assertNotIn("secret", str(caught.exception))
@@ -162,6 +168,58 @@ class TokenTests(unittest.TestCase):
         }
         with patch.dict(os.environ, same), self.assertRaises(ValueError):
             tokens()
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_every_description_follows_the_registry_format(self):
+        # A copy of static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json
+        path = ROOT / "tests/schemas/server.schema.json"
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        for name, described in SERVERS.items():
+            with self.subTest(server=name):
+                jsonschema.validate(described, schema)
+                self.assertEqual(described["$schema"], schema["$id"])
+                self.assertTrue(described["name"].endswith(f"/{name}"))
+
+    def test_client_settings_match_the_descriptions_and_hold_no_token(self):
+        settings = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(settings), {"mcpServers"})
+        self.assertEqual(set(settings["mcpServers"]), set(SERVERS))
+        for name, entry in settings["mcpServers"].items():
+            with self.subTest(server=name):
+                self.assertEqual(set(entry), {"type", "url", "headers"})
+                self.assertEqual(entry["url"], SERVERS[name]["remotes"][0]["url"])
+                self.assertTrue(entry["url"].startswith("http://127.0.0.1:"))
+                self.assertEqual(set(entry["headers"]), {"Authorization"})
+                self.assertRegex(
+                    entry["headers"]["Authorization"], r"^Bearer \$\{[A-Z_]+\}$"
+                )
+                variable = re.search(r"[A-Z_]{2,}", entry["headers"]["Authorization"])
+                self.assertIn(variable[0], (ROOT / ".env.example").read_text("utf-8"))
+
+
+class SeparationTests(unittest.TestCase):
+    """The servers and the agent know each other only through MCP."""
+
+    def imports(self, path: Path) -> set[str]:
+        found = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                found |= {name.name for name in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                found |= {f"{node.module}.{name.name}" for name in node.names}
+        return found
+
+    def test_the_servers_do_not_use_the_agent(self):
+        for path in (ROOT / "mcp_servers").rglob("*.py"):
+            for name in self.imports(path):
+                self.assertFalse(name.startswith("lineageops.agent"), path.name)
+
+    def test_the_project_does_not_import_a_servers_tools(self):
+        for path in (ROOT / "src/lineageops").glob("*.py"):
+            for name in self.imports(path):
+                if name.startswith("mcp_servers"):
+                    self.assertTrue(name.startswith("mcp_servers.common."), path.name)
 
 
 if __name__ == "__main__":

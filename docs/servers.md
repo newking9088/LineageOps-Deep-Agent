@@ -1,6 +1,6 @@
 # MCP servers
 
-Three servers stand in for business systems. They speak the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP), so any MCP client can use them. All data is invented, and no tool changes a record.
+Three servers stand in for business systems that different teams would own. They are in [`mcp_servers`](../mcp_servers/README.md), apart from the agent, so that other programs can use them. They speak the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP), so any MCP client can use them. All data is invented, and no tool changes a record.
 
 | Server | Port | Tools |
 |---|---|---|
@@ -10,7 +10,7 @@ Three servers stand in for business systems. They speak the [Model Context Proto
 
 ## Permissions
 
-Each server checks every call itself, whatever the agent does. `GRANTS` in `lineageops.servers` says which tools each caller may use:
+Each server checks every call itself, whatever the agent does. [`access.json`](../mcp_servers/access.json) says which tools each caller may use:
 
 | Caller | Tools |
 |---|---|
@@ -25,7 +25,7 @@ A caller does not see a tool it was not granted, and a call to one is refused. W
 
 The servers do not offer the stdio transport, because the MCP library skips these checks there.
 
-## Run a server over HTTP
+## Run the servers over HTTP
 
 1. In `.env`, set a token for each caller you want to allow. Use a different random value for each one:
 
@@ -37,15 +37,24 @@ The servers do not offer the stdio transport, because the MCP library skips thes
 
    To make a value, run `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 
-2. Start the server:
+2. Start all three servers, or add a name to start one:
 
    ```bash
-   uv run python -m lineageops.servers planning
+   uv run python -m mcp_servers
    ```
 
 3. Connect a client to `http://127.0.0.1:8101/mcp` and send the token as a bearer token.
 
 `LINEAGEOPS_SEED` and `LINEAGEOPS_DAY` choose the scenario and the day, as they do for [the agent](agent.md).
+
+## Use them from an MCP client
+
+[`.mcp.json`](../.mcp.json) lists the servers for clients that read that file. It holds the names of the token variables and never a token.
+
+- Start the servers first. Otherwise the client cannot connect.
+- The client reads the variables from its own environment, not from `.env`. Set them there before you start it.
+- The client may ask you to approve the servers. Check the addresses before you do.
+- Keep your personal servers in the client's own settings, not in this file.
 
 ## Limits
 

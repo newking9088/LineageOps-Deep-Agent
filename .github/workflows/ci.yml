@@ -32,7 +32,7 @@ jobs:
           uv venv /tmp/lineageops-wheel --python '${{ matrix.python }}'
           uv pip install --python /tmp/lineageops-wheel/bin/python dist/*.whl
           cd /tmp
-          /tmp/lineageops-wheel/bin/python -c 'from lineageops.generate import generate; from lineageops.planning import plan, actual_supply; s = generate(1); assert plan(s.records, actual_supply(s.truth)).first_stop() is not None'
+          /tmp/lineageops-wheel/bin/python -c 'from lineageops.generate import generate; from lineageops.planning import plan, actual_supply; s = generate(1); assert plan(s.records, actual_supply(s.truth)).first_stop() is not None; from mcp_servers.common import SERVERS; assert len(SERVERS) == 3'
 
   # Branch protection requires a check with this exact name.
   test:

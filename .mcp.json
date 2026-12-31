@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "planning": {
+      "type": "http",
+      "url": "http://127.0.0.1:8101/mcp",
+      "headers": {
+        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_PLANNER}"
+      }
+    },
+    "engineering": {
+      "type": "http",
+      "url": "http://127.0.0.1:8102/mcp",
+      "headers": {
+        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_ENGINEERING}"
+      }
+    },
+    "messages": {
+      "type": "http",
+      "url": "http://127.0.0.1:8103/mcp",
+      "headers": {
+        "Authorization": "Bearer ${LINEAGEOPS_TOKEN_SUPPLIER_EVIDENCE}"
+      }
+    }
+  }
+}
