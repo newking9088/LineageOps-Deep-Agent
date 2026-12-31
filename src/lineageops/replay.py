@@ -37,9 +37,10 @@ def apply_claims(
     A claim counts until the planning system records a newer date.
     """
     changed: dict[str, date] = {}
-    for commitment in records.commitments:
-        order = commitment.order_id
-        changed[order] = max(changed.get(order, date.min), commitment.known_on)
+    system: dict[str, date] = {}
+    for commitment in sorted(records.commitments, key=lambda c: c.known_on):
+        changed[commitment.order_id] = commitment.known_on
+        system[commitment.order_id] = commitment.promised_date
     current = {
         order_id: claim
         for order_id, claim in latest_claims(claims, day).items()
@@ -50,7 +51,14 @@ def apply_claims(
     added = []
     for order_id, claim in current.items():
         if claim.kind in ("new_date", "split_delivery"):
-            added.append(Commitment(order_id, claim.date, claim.known_on))
+            stated = claim.date
+            if claim.precision == "week":
+                monday = stated - timedelta(days=stated.weekday())
+                sunday = monday + timedelta(days=6)
+                if monday <= system[order_id] <= sunday:
+                    continue  # The system holds an exact date the words allow.
+                stated = sunday  # The latest date the words allow.
+            added.append(Commitment(order_id, stated, claim.known_on))
         elif claim.kind == "on_schedule":
             added.append(Commitment(order_id, contract[order_id], claim.known_on))
     records = replace(records, commitments=records.commitments + added)

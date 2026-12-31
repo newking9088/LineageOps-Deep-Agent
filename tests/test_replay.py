@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 
 from lineageops.claims import Claim
@@ -63,6 +64,18 @@ class ReplayTests(unittest.TestCase):
         data.commitments.append(Commitment("PO-1", DUE, TODAY))
         old = claim("new_date", TODAY - timedelta(3), NEED + timedelta(9))
         self.assertEqual(risk([old], data=data), risk([], data=data))
+
+    def test_week_that_holds_the_system_date_changes_nothing(self):
+        data = records()
+        data.commitments.append(Commitment("PO-1", date(2027, 6, 17), TODAY))
+        week = replace(claim("new_date", day=date(2027, 6, 14)), precision="week")
+        changed, _, _ = apply_claims(data, [week], TODAY)
+        self.assertEqual(changed.commitments, data.commitments)
+
+    def test_other_week_is_taken_as_its_last_day(self):
+        week = replace(claim("new_date", day=date(2027, 6, 14)), precision="week")
+        changed, _, _ = apply_claims(records(), [week], TODAY)
+        self.assertEqual(changed.commitments[-1].promised_date, date(2027, 6, 20))
 
     def test_vague_warning_raises_the_risk_without_making_it_certain(self):
         warned = risk([claim("possible_delay")])
