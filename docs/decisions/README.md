@@ -6,3 +6,4 @@ One record for each decision, in a short form of [MADR](https://github.com/adr/m
 - [0002: Share the data through MCP servers with their own access checks](0002-shared-mcp-servers.md)
 - [0003: Keep planning an overdue order for tomorrow, and flag it](0003-overdue-orders.md)
 - [0004: Let the planning and engineering servers read approved actions](0004-recorded-actions.md)
+- [0005: Compare the four approaches on a short list of coming stops](0005-agent-comparison.md)

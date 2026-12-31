@@ -109,8 +109,7 @@ TOOLS = {
     "engineering": {"operation_shortages", "find_alternates"},
 }
 
-PLANNER = """You help a material manager decide which late part to chase first.
-
+STEPS = """\
 1. List the shortages. Overdue ones block their operations now, so they come first.
    Otherwise the earliest one needed is normally the first concern. An overdue order
    has no date anyone promised, so name it and say its arrival is only assumed. A
@@ -119,8 +118,9 @@ PLANNER = """You help a material manager decide which late part to chase first.
 3. Ask supplier-evidence what the supplier has said about those orders.
 4. If a message gives a date the planning system does not show, use what_if_arrival.
    Pass both parts of a split delivery, and set week if only a week was named.
-5. Ask engineering whether an approved alternate can cover the shortage.
+5. Ask engineering whether an approved alternate can cover the shortage."""
 
+RULES = """\
 Give your answer with the Answer tool. Put each fact in a finding, with values copied
 exactly from tool results: what may stop and when, what the supplier said, and what
 the planning system calculated. Keep values that belong together in one finding. Code
@@ -133,6 +133,12 @@ Only when the user asks you to act, use propose_alternate or propose_expedite. A
 then approves or rejects that one action. Say an action is recorded only if the tool
 returns `recorded`. If it was rejected or refused, say so and do not propose it again
 unless the user asks."""
+
+PLANNER = f"""You help a material manager decide which late part to chase first.
+
+{STEPS}
+
+{RULES}"""
 
 SUPPLIER = """You report what suppliers said about the orders you are given.
 
@@ -149,6 +155,22 @@ ENGINEERING = """You check whether an approved alternate part can cover a shorta
 Use the tools for the unit, operation, and part you are given. Report approved
 alternates with their revision and spare stock. If there are none, give the reason
 the tool states. Never suggest a part that the tool does not offer."""
+
+
+# The same job for one agent without helpers, used by the comparison.
+SINGLE = "\n\n".join(
+    [
+        "You help a material manager decide which late part to chase first.\n"
+        "You have no helpers, so do every step yourself.",
+        STEPS.replace(
+            "Ask supplier-evidence what the supplier has said about",
+            "Read what the supplier has said about",
+        ).replace("Ask engineering whether", "Check whether"),
+        RULES.replace("supplier-evidence reports", "check_claim reports"),
+        SUPPLIER.split("\n\n", 1)[1],
+        ENGINEERING.split("\n\n", 1)[1],
+    ]
+)
 
 
 def in_process(desks: dict[str, Reader], person: str, log: Audit) -> dict[str, FastMCP]:
@@ -196,8 +218,12 @@ async def build(
     model: BaseChatModel,
     budget: Budget,
     checkpointer: BaseCheckpointSaver | None = None,
+    delegate: bool = True,
 ):
     """Build the planner. Every agent gets only the tools named in `TOOLS`.
+
+    Without `delegate`, one agent gets all of their tools and has no subagents. The
+    comparison uses this to measure what delegating adds.
 
     `recovery` holds the actions that this person may propose. `trail` logs the run.
     """
@@ -217,9 +243,12 @@ async def build(
         ),
     )
     found = await connect(servers) | {tool.name: tool for tool in recovery}
+    allowed_to = dict(TOOLS)
+    if not delegate:
+        allowed_to["planner"] = set().union(*TOOLS.values()) - {"task"}
     tools = {
         agent: [tool for name, tool in found.items() if name in allowed]
-        for agent, allowed in TOOLS.items()
+        for agent, allowed in allowed_to.items()
     }
 
     # Without this, "not allowed to look" is reported as "nothing was found".
@@ -238,7 +267,7 @@ async def build(
             keep,
             ModelCallLimitMiddleware(run_limit=model_calls, exit_behavior="end"),
             ToolCallLimitMiddleware(run_limit=TOOL_CALLS),
-            AllowedTools(TOOLS[agent]),
+            AllowedTools(allowed_to[agent]),
             SpendingCap(budget, MAX_OUTPUT_TOKENS),
         ]
 
@@ -247,13 +276,15 @@ async def build(
         create_deep_agent,
         model=model,
         tools=tools["planner"],
-        system_prompt=PLANNER + note,
+        system_prompt=(PLANNER if delegate else SINGLE) + note,
         response_format=ToolStrategy(Answer),
         middleware=[
             *limits("planner", PLANNER_MODEL_CALLS, CheckedAnswer()),
             ToolCallLimitMiddleware(tool_name="task", run_limit=DELEGATIONS),
         ],
-        subagents=[
+        subagents=[]
+        if not delegate
+        else [
             {
                 "name": "supplier-evidence",
                 "description": (
