@@ -73,10 +73,18 @@ class Issuer:
         self.codes: dict[str, dict] = {}
 
     def save_secrets(self, folder: Path) -> None:
-        """Leave each program's secret where that program can read it."""
+        """Leave each program's secret where that program can read it.
+
+        It is plain text, as a company's secret store would not allow. Each start makes
+        new ones, they work only on this computer, and they guard only made-up data.
+        """
         folder.mkdir(parents=True, exist_ok=True)
         for name, secret in self.secrets.items():
-            (folder / f"{name}.secret").write_text(secret, encoding="utf-8")
+            path = folder / f"{name}.secret"
+            path.unlink(missing_ok=True)
+            # Only the owner can read it. Windows uses the folder's permissions.
+            path.touch(mode=0o600)
+            path.write_text(secret, encoding="utf-8")
 
     def sign(self, claims: dict) -> str:
         now = int(time.time())

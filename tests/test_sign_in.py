@@ -202,6 +202,16 @@ class IssuerTests(unittest.TestCase):
             reply = self.redeem(self.code(scope=wanted))
             self.assertRefused(reply, "invalid_grant")
 
+    def test_a_new_start_replaces_the_saved_secrets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for issuer in (Issuer(), self.issuer):
+                issuer.save_secrets(Path(folder))
+            for name, secret in self.issuer.secrets.items():
+                path = Path(folder) / f"{name}.secret"
+                self.assertEqual(path.read_text(encoding="utf-8"), secret)
+                if os.name == "posix":
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_another_host_name_is_refused(self):
         reply = self.web.get(access.KEYS, headers={"Host": "example.com"})
         self.assertEqual(reply.status_code, 400)

@@ -132,6 +132,7 @@ Each server also publishes where to sign in and which scopes it has, as the MCP 
 
 - The sign-in asks for no password. It shows the design and protects nothing.
 - The servers accept connections only from the same computer, because the traffic is not encrypted.
+- The programs' secrets are plain text files in `data/sign-in/`. A company would keep them in a secret store.
 - With `none`, the rules apply but nobody has proved who they are.
 - SQLite has no accounts, so our own code sets each server's permissions. That shows the design and catches mistakes. It does not stop someone who controls the computer.
 - The server log names the caller but not each tool call. The audit log is [issue 7](../../../issues/7).
