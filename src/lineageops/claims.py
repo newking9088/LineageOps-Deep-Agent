@@ -80,7 +80,7 @@ def mentions(
         names = (calendar.month_name[d.month], calendar.month_abbr[d.month])
         month = "(?:" + "|".join(names) + r")\.?"
         suffix = "(?:st|nd|rd|th)?"
-        other_year = rf"(?![\s,(]+(?:of\s+)?(?!{d.year}\b)(?:19|20)\d\d\b)"
+        other_year = rf"(?![\s,.(]+(?:of\s+)?(?!{d.year}\b)(?:19|20)\d\d\b)"
         patterns = [
             (d.isoformat(), ""),
             (f"{month} {d.day}{suffix}", other_year),
@@ -92,7 +92,10 @@ def mentions(
         for words, after in patterns:
             pattern = rf"(?<![\w/-])(?P<words>{words}){after}(?![\w/-])"
             for match in re.finditer(pattern, text, re.IGNORECASE):
-                found.append(match.span("words"))
+                # A full stop after a short month may only end the sentence, so a
+                # quote does not have to include it.
+                start = match.start("words")
+                found.append((start, start + len(match["words"].rstrip("."))))
     return found
 
 

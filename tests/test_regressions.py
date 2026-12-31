@@ -4,7 +4,7 @@ import unittest
 from dataclasses import replace
 from datetime import date
 
-from lineageops.claims import Reading, Unsupported, accept
+from lineageops.claims import Reading, Unsupported, accept, states
 from lineageops.domain import (
     Alternate,
     BomLine,
@@ -217,6 +217,15 @@ class ClaimRegressions(unittest.TestCase):
         ):
             with self.subTest(text=text), self.assertRaises(Unsupported):
                 claim(text, evidence=quote)
+
+    def test_quote_may_leave_out_the_full_stop_after_a_short_month(self):
+        found = claim("Dock arrival 20 Jun. Ref 2591.", evidence="Dock arrival 20 Jun")
+        self.assertEqual(found.date, day(20))
+
+    def test_another_year_after_a_full_stop_is_rejected(self):
+        due = date(2027, 6, 1)
+        self.assertFalse(states("due 1 Jun. 2028", due, "day", due))
+        self.assertTrue(states("due 1 Jun. 2027", due, "day", due))
 
     def test_right_year_and_plain_numbers_are_accepted(self):
         for text, quote in (
