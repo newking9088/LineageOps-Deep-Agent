@@ -13,7 +13,7 @@
 2. Reserved stock is kept for its unit and operation.
 3. Everything else goes to operations in schedule order: by date, then unit number, then operation. Each takes the earliest usable supply left.
 4. A part counts only if it has the right revision.
-5. Held stock is unusable until released. If no release is known, it has no usable date.
+5. An inspection hold covers a quantity, not the whole order. The held quantity is unusable until released. If no release is known, it has no usable date.
 6. An order that is due and not received cannot arrive before the next day.
 7. A line is short if any of its quantity is not usable by the need date.
 
@@ -21,7 +21,7 @@ One consequence of rule 3: when a lot is late, an early unit takes the next lot,
 
 ## Approved substitutes
 
-`approved_alternates(records, line)` lists substitutes approved for that unit with enough stock. A substitute does not remove a shortage, because a person has to approve its use. Two shortages can be offered the same stock, so stock has to be checked again when an action is approved.
+`approved_alternates(records, line)` lists substitutes approved for that unit with enough spare stock. Stock that is reserved, needed by another operation, or of the wrong revision is not spare. A substitute does not remove a shortage, because a person has to approve its use. Two shortages can be offered the same stock, so stock has to be checked again when an action is approved.
 
 ## Limits
 
