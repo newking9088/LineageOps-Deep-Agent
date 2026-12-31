@@ -33,6 +33,20 @@ One person maintains this repository, so no second person reviews my changes. In
 
 When a second maintainer joins, every pull request will need one approval from someone other than its author.
 
+## Rules on `main`
+
+A GitHub ruleset named "Require PR and CI on main" enforces these:
+
+| Rule | Effect |
+|---|---|
+| Pull request | Every change to `main` needs one |
+| Required checks | `test` and `secrets` must pass. `test` covers lint, the tests, the build, and the workflow files. `secrets` looks for committed secrets |
+| History | `main` cannot be deleted or force-pushed |
+
+As the administrator, I can bypass the rules only on a pull request. I do that only in an emergency, and give the reason there.
+
+The dependency scan and CodeQL also run, but they are not required checks. [SECURITY.md](../SECURITY.md#dependency-findings) says how dependency findings are handled.
+
 ## Merge a pull request
 
 Merge from your machine, so that the commits keep the author and committer you set. The merge button on GitHub can record a different identity.
@@ -44,12 +58,12 @@ git rebase origin/main
 git push --force-with-lease
 ```
 
-After CI passes:
+After CI passes, mark the pull request ready and push the same commit to `main`:
 
 ```bash
 git push origin HEAD:main
 ```
 
-GitHub marks the pull request as merged and closes the linked issue.
+GitHub accepts this push because the commit is the head of an open pull request whose required checks passed. It marks the pull request as merged and closes the linked issue. If `main` has moved, the push is refused: rebase, wait for CI, and push again.
 
 Commits by bots and other contributors keep their authors. The rebase records only you as the committer.
