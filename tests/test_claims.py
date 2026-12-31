@@ -103,7 +103,7 @@ class FakeModel:
         self.answer = answer
         self.calls = 0
 
-    def invoke(self, _messages):
+    def invoke(self, _messages, config=None):
         self.calls += 1
         usage = {"input_tokens": 1000, "output_tokens": 200}
         return {"parsed": self.answer, "raw": SimpleNamespace(usage_metadata=usage)}

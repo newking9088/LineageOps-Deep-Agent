@@ -1,0 +1,9 @@
+# A local Grafana that receives traces, metrics and logs over OTLP:
+#   docker compose -f compose.otel.yaml up -d
+# See docs/opentelemetry.md
+services:
+  grafana:
+    image: grafana/otel-lgtm:0.40.0
+    ports:
+      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:4318:4318"
