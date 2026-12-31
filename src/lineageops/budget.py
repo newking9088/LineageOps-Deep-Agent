@@ -6,6 +6,7 @@ the authority.
 
 import json
 import threading
+import time
 from pathlib import Path
 
 # US dollars per million tokens: input, output. Read from OpenAI's pricing page on
@@ -23,14 +24,16 @@ class Budget:
             raise ValueError(f"no price for {model!r}, so the cap cannot be applied")
         self.path = path
         self.limit = limit
-        self.lock = threading.Lock()
+        # Windows cannot replace a file that another thread has open.
+        self.lock = threading.RLock()
         self.input_price, self.output_price = PRICES[model]
 
     @property
     def spent(self) -> float:
-        if not self.path.exists():
-            return 0.0
-        return json.loads(self.path.read_text(encoding="utf-8"))["spent_usd"]
+        with self.lock:
+            if not self.path.exists():
+                return 0.0
+            return json.loads(self.path.read_text(encoding="utf-8"))["spent_usd"]
 
     def cost(self, input_tokens: int, output_tokens: int) -> float:
         total = input_tokens * self.input_price + output_tokens * self.output_price
@@ -53,5 +56,13 @@ class Budget:
             # Replaced in one step, so a reader never sees a half-written file.
             part = self.path.with_suffix(".tmp")
             part.write_text(json.dumps({"spent_usd": total}), encoding="utf-8")
-            part.replace(self.path)
+            for attempt in range(10):
+                try:
+                    part.replace(self.path)
+                    break
+                except PermissionError:
+                    # Another program, such as a virus scanner, has the file open.
+                    if attempt == 9:
+                        raise
+                    time.sleep(0.1)
         return cost

@@ -8,8 +8,10 @@ The method is in docs/comparison.md.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import pickle
 import statistics
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -32,6 +34,7 @@ OTHER_RATES = (0.20, 0.25)
 STEP_DAYS = 7
 HORIZON_DAYS = 60
 WORKERS = 8
+"""Model calls in flight at once."""
 
 
 def decision_days(scenario: Scenario):
@@ -57,10 +60,27 @@ def replay(scenario: Scenario, claims: list[Claim]) -> Run:
     return Run(daily, stops)
 
 
-def timed_replay(job: tuple[Scenario, list[Claim]]) -> tuple[Run, float]:
+def code_version() -> str:
+    """Changes when any code changes, so that saved replays are not reused."""
+    files = sorted(Path(__file__).parent.glob("*.py"))
+    return hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()
+
+
+def timed_replay(job: tuple[Scenario, list[Claim], Path]) -> tuple[Run, float]:
+    """Replay a scenario, or load the result if this replay was finished before."""
+    scenario, claims, folder = job
+    asked = repr((code_version(), scenario, claims)).encode()
+    saved = folder / f"{hashlib.sha256(asked).hexdigest()}.pickle"
+    if saved.exists():
+        # Written by this function on this machine, never taken from elsewhere.
+        return pickle.loads(saved.read_bytes())
     started = time.perf_counter()
-    run = replay(*job)
-    return run, time.perf_counter() - started
+    done = replay(scenario, claims), time.perf_counter() - started
+    folder.mkdir(parents=True, exist_ok=True)
+    part = saved.with_suffix(".tmp")
+    part.write_bytes(pickle.dumps(done))
+    part.replace(saved)
+    return done
 
 
 def key_claims(scenario: Scenario) -> list[Claim]:
@@ -151,8 +171,17 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--message-signal", type=float, default=0.7)
     parser.add_argument("--reader", choices=("model", "key"), default="model")
+    parser.add_argument(
+        "--trace", action="store_true", help="trace model calls, if .env enables it"
+    )
+    parser.add_argument(
+        "--jobs", type=int, default=2, help="replays at once; each needs memory"
+    )
     parser.add_argument("--data", type=Path, default=Path("data"))
     args = parser.parse_args()
+    if not args.trace:
+        # One trace per message would use up a tracing quota. This wins over .env.
+        os.environ["LANGSMITH_TRACING"] = "false"
 
     started = time.perf_counter()
     scenarios = [
@@ -167,7 +196,8 @@ def main() -> None:
         budget = Budget(args.data / "spend.json", limit - WORKERS * 0.0015, MODEL)
         before = budget.spent
 
-    jobs = [(s, []) for s in scenarios]
+    folder = args.data / "replays"
+    jobs = [(s, [], folder) for s in scenarios]
     reading = []
     spent = cost = 0.0
     for trial in range(1, trials + 1):
@@ -185,13 +215,16 @@ def main() -> None:
                     raise SystemExit(f"Stopped at the spending cap: {stop}") from None
                 reading.append(counts)
                 cost += extractor.cost_usd
-            jobs.append((scenario, claims))
+            jobs.append((scenario, claims, folder))
     reading_seconds = time.perf_counter() - started
     if args.reader == "model":
         spent = budget.spent - before
 
-    with ProcessPoolExecutor() as pool:
-        done = list(pool.map(timed_replay, jobs))
+    done = []
+    with ProcessPoolExecutor(args.jobs) as pool:
+        for result in pool.map(timed_replay, jobs):
+            done.append(result)
+            print(f"replayed {len(done)} of {len(jobs)}", flush=True)
     count = len(scenarios)
     runs = [run for run, _ in done]
     batches = [runs[i : i + count] for i in range(0, len(runs), count)]
