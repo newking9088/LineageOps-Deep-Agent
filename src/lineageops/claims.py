@@ -70,11 +70,12 @@ def spellings(day: date, contract: date) -> list[str]:
     """Patterns for the ways a message may state `day`."""
     names = (calendar.month_name[day.month], calendar.month_abbr[day.month])
     month = "(?:" + "|".join(names) + r")\.?"
+    year = rf"(?:,?\s+{day.year})?(?!,?\s+\d{{4}})"
     patterns = [
         day.isoformat(),
-        rf"{month} {day.day}(?:st|nd|rd|th)?",
-        rf"{day.day}(?:st|nd|rd|th)? (?:of )?{month}",
-        rf"0?{day.month}/0?{day.day}",
+        rf"{month} {day.day}(?:st|nd|rd|th)?{year}",
+        rf"{day.day}(?:st|nd|rd|th)? (?:of )?{month}{year}",
+        rf"0?{day.month}/0?{day.day}(?:/{day.year})?",
     ]
     if day > contract:
         patterns.append(rf"{(day - contract).days} days after")
@@ -96,6 +97,10 @@ def states(evidence: str, day: date, precision: str | None, contract: date) -> b
 
 def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
     """Turn a model's reading into a claim, or raise `Unsupported`."""
+    if message.order_id != order.order_id or message.supplier_id != order.supplier_id:
+        raise Unsupported("message and order identities do not match")
+    if message.known_on < order.known_on:
+        raise Unsupported("message predates the known order")
     evidence = reading.evidence.strip()
     if reading.kind != "none" and (not evidence or evidence not in message.text):
         raise Unsupported("the evidence is not in the message")
@@ -109,6 +114,8 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
             raise Unsupported(f"{value!r} is not a date") from None
         if not states(evidence, day, precision, order.contract_date):
             raise Unsupported(f"the evidence does not state {value}")
+        if precision == "week":
+            day -= timedelta(days=day.weekday())
         return day
 
     # Other kinds carry no date, so whatever the model put there is dropped unread.
@@ -116,6 +123,15 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
     when = read(reading.date, reading.precision) if dated else None
     first = read(reading.first_date, None) if dated else None
     quantity = reading.first_quantity if dated else None
+    if reading.kind == "split_delivery":
+        if first is None or quantity is None or when is None:
+            raise Unsupported("split delivery needs both dates and first quantity")
+        if not 0 < quantity < order.quantity or first > when:
+            raise Unsupported("invalid split delivery quantity or date order")
+        if reading.precision not in (None, "day"):
+            raise Unsupported("split delivery requires exact days")
+    elif reading.kind == "new_date" and (first is not None or quantity is not None):
+        raise Unsupported("new_date cannot contain split delivery fields")
     if quantity is not None:
         if not re.search(rf"(?<![\w/-]){quantity}(?![\w/-])", evidence):
             raise Unsupported(f"the evidence does not state quantity {quantity}")
@@ -128,7 +144,7 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
         known_on=message.known_on,
         kind=reading.kind,
         date=when,
-        precision=reading.precision if when else None,
+        precision=(reading.precision or "day") if when else None,
         first_date=first,
         first_quantity=quantity,
         evidence=evidence,

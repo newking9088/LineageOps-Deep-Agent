@@ -1,8 +1,7 @@
 """Forecast when an order will arrive, from the supplier's earlier deliveries.
 
-The forecast takes how far past deliveries slipped and applies that to the latest
-promised date, dropping outcomes that can no longer happen. It reads only the records
-it is given and does not read messages.
+The forecast learns delays relative to contract dates. Revised promises require a
+different calibrated model; this model abstains instead of applying a delay twice.
 """
 
 import math
@@ -20,10 +19,10 @@ LOW, MIDDLE, HIGH = 0.1, 0.5, 0.9
 @dataclass(frozen=True)
 class Forecast:
     order_id: str
-    low: date
-    expected: date
-    high: date
-    late_probability: float
+    low: date | None
+    expected: date | None
+    high: date | None
+    late_probability: float | None
     """Chance of arriving after the contract date."""
     basis: str
     """`supplier`, `all suppliers`, or `none` when nothing was ever this late."""
@@ -47,11 +46,25 @@ def fit(history: list[PastDelivery]) -> Model:
 
 def quantile(values: list[int], share: float) -> int:
     """The smallest value with at least `share` of the sorted values at or below it."""
+    if not values or not 0 <= share <= 1:
+        raise ValueError("quantile needs observations and a share between zero and one")
     return values[max(0, math.ceil(share * len(values)) - 1)]
 
 
 def predict(model: Model, order: OrderLine, promised: date, day: date) -> Forecast:
     """Forecast an order that has not arrived by the end of `day`."""
+    if order.known_on > day:
+        raise ValueError("order is not known at the forecast date")
+    if promised != order.contract_date:
+        return Forecast(
+            order.order_id,
+            None,
+            None,
+            None,
+            1.0 if day >= order.contract_date else None,
+            "revised promise: uncalibrated",
+            0,
+        )
     slips = model.by_supplier.get(order.supplier_id, [])
     basis = "supplier"
     if len(slips) < MIN_HISTORY:
@@ -59,8 +72,8 @@ def predict(model: Model, order: OrderLine, promised: date, day: date) -> Foreca
     earliest = day + timedelta(days=1)
     possible = [s for s in slips if promised + timedelta(days=s) >= earliest]
     if not possible:
-        late = 1.0 if earliest > order.contract_date else 0.0
-        return Forecast(order.order_id, earliest, earliest, earliest, late, "none", 0)
+        late = 1.0 if earliest > order.contract_date else None
+        return Forecast(order.order_id, None, None, None, late, "none", 0)
 
     def at(share: float) -> date:
         return promised + timedelta(days=quantile(possible, share))
@@ -73,5 +86,5 @@ def predict(model: Model, order: OrderLine, promised: date, day: date) -> Foreca
         high=at(HIGH),
         late_probability=late / len(possible),
         basis=basis,
-        sample_size=len(slips),
+        sample_size=len(possible),
     )

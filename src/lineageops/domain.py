@@ -4,6 +4,7 @@ Records that change over time carry `known_on`, the day the planning side learne
 them. Replay must not use a record before that day.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field, fields
 from datetime import date
 from datetime import date as date_type
@@ -55,6 +56,8 @@ class Alternate:
     alternate_number: str
     first_unit: int
     last_unit: int
+    revision: str = "A"
+    alternate_revision: str = "A"
 
 
 @dataclass(frozen=True)
@@ -101,6 +104,7 @@ class Receipt:
     quantity: int
     received_date: date
     known_on: date
+    receipt_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,8 @@ class InspectionHold:
     quantity: int
     held_on: date
     known_on: date
+    receipt_id: str = ""
+    hold_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,8 @@ class HoldRelease:
     order_id: str
     released_on: date
     known_on: date
+    hold_id: str = ""
+    quantity: int | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +144,7 @@ class PastDelivery:
     supplier_id: str
     contract_date: date
     received_date: date
+    known_on: date | None = None
 
 
 @dataclass
@@ -166,9 +175,101 @@ class Records:
         """
 
         def known(rows: list) -> list:
-            return [r for r in rows if getattr(r, "known_on", day) <= day]
+            return [
+                r
+                for r in rows
+                if (getattr(r, "known_on", None) or getattr(r, "received_date", day))
+                <= day
+            ]
 
         return Records(**{f.name: known(getattr(self, f.name)) for f in fields(self)})
+
+    def validate(self) -> None:
+        """Validate an input snapshot before planning; static tables are initial state.
+
+        Empty part/supplier catalogs are allowed for small standalone planning cases.
+        When supplied, those catalogs must resolve every referenced identity.
+        """
+
+        def unique(rows, key):
+            values = [getattr(row, key) for row in rows]
+            if len(values) != len(set(values)):
+                raise ValueError(f"duplicate {key}")
+            return set(values)
+
+        orders = unique(self.orders, "order_id")
+        parts = unique(self.parts, "number")
+        suppliers = unique(self.suppliers, "supplier_id")
+        operations = unique(self.operations, "operation_id")
+        units = unique(self.units, "number")
+        unique(self.messages, "message_id")
+        for name in ("bom", "stock", "reservations", "orders", "receipts", "holds"):
+            for row in getattr(self, name):
+                if type(row.quantity) is not int or row.quantity <= 0:
+                    raise ValueError(f"{name}: quantity must be a positive integer")
+                if (
+                    parts
+                    and hasattr(row, "part_number")
+                    and row.part_number not in parts
+                ):
+                    raise ValueError(f"{name}: unknown part")
+        by_order = {o.order_id: o for o in self.orders}
+        for name in ("commitments", "receipts", "holds", "releases", "messages"):
+            for row in getattr(self, name):
+                if row.order_id not in orders:
+                    raise ValueError(f"{name}: unknown order")
+                if row.known_on < by_order[row.order_id].known_on:
+                    raise ValueError(f"{name}: event learned before order")
+        for row in self.orders + self.parts:
+            if suppliers and row.supplier_id not in suppliers:
+                raise ValueError("unknown supplier")
+        for row in self.messages:
+            if row.supplier_id != by_order[row.order_id].supplier_id:
+                raise ValueError("message supplier does not match order")
+        for row in self.bom:
+            if row.operation_id not in operations or row.first_unit > row.last_unit:
+                raise ValueError("invalid BOM operation or effectivity")
+        for row in self.alternates:
+            if row.first_unit > row.last_unit or (
+                parts and {row.part_number, row.alternate_number} - parts
+            ):
+                raise ValueError("invalid alternate")
+        for name, event in (
+            ("receipts", "received_date"),
+            ("holds", "held_on"),
+            ("releases", "released_on"),
+            ("history", "received_date"),
+        ):
+            for row in getattr(self, name):
+                if row.known_on is not None and row.known_on < getattr(row, event):
+                    raise ValueError(f"{name}: learned before event")
+        stock = {}
+        for row in self.stock:
+            key = (row.part_number, row.revision)
+            stock[key] = stock.get(key, 0) + row.quantity
+        for row in self.reservations:
+            if row.unit not in units or row.operation_id not in operations:
+                raise ValueError("reservation references unknown unit or operation")
+            key = (row.part_number, row.revision)
+            stock[key] = stock.get(key, 0) - row.quantity
+            if stock[key] < 0:
+                raise ValueError("reservations exceed stock")
+        receipts = defaultdict(list)
+        for receipt in self.receipts:
+            receipts[receipt.order_id].append(receipt)
+        for order in self.orders:
+            rows = receipts[order.order_id]
+            if sum(r.quantity for r in rows) > order.quantity:
+                raise ValueError("receipts exceed ordered quantity")
+            ids = [r.receipt_id for r in rows if r.receipt_id]
+            if len(ids) != len(set(ids)):
+                raise ValueError("duplicate receipt_id")
+        commitments = {}
+        for row in self.commitments:
+            key = (row.order_id, row.known_on)
+            if key in commitments and commitments[key] != row.promised_date:
+                raise ValueError("conflicting commitments at the same time")
+            commitments[key] = row.promised_date
 
 
 @dataclass(frozen=True)

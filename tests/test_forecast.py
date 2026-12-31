@@ -57,7 +57,7 @@ class ForecastTests(unittest.TestCase):
         model = fit(past("S1", *[0] * 20))
         day = DUE + timedelta(days=5)
         result = predict(model, order("S1"), DUE, day)
-        self.assertEqual((result.expected, result.basis), (day + timedelta(1), "none"))
+        self.assertEqual((result.expected, result.basis), (None, "none"))
 
     def test_history_is_earlier_than_every_order_it_forecasts(self):
         records = generate(1).records
