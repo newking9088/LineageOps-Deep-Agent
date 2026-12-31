@@ -52,6 +52,8 @@ Both commands use seeds 101 to 110. Add `--first-seed 201` for the main set.
 
 Model calls are not traced unless you add `--trace`, since one trace per message can use up a tracing quota. Finished replays are saved in `data/replays/`, so a stopped run carries on. `--jobs` sets how many replays run at once, 2 by default. Each one needs memory.
 
+A maintainer can also run it from GitHub: open **Actions**, choose **Evaluate**, and run it on `main`. It reads from the answer key unless you choose `model`. A model run uses the `OPENAI_API_KEY` secret of the `evaluation` environment. Its spending cap covers that run only, since each run starts with an empty record of spending.
+
 ## Limits
 
 - The data and messages are invented, and the messages come from a few templates.

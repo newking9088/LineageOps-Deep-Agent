@@ -1,0 +1,82 @@
+name: Evaluate
+
+# Runs the comparison described in docs/comparison.md. Reading with the model
+# calls a paid API. The key lives in the "evaluation" environment, which only
+# main may deploy to.
+on:
+  workflow_dispatch:
+    inputs:
+      reader:
+        description: "key reads the answer key and costs nothing; model calls a paid API"
+        type: choice
+        options: [key, model]
+        default: key
+      first_seed:
+        description: First scenario seed
+        default: "201"
+      seeds:
+        description: Number of scenarios, 1 to 10
+        default: "2"
+      trials:
+        description: Model readings of each scenario, 1 to 3
+        default: "1"
+      budget_usd:
+        description: Spending cap for this run in US dollars, at most 2
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: evaluation
+    timeout-minutes: 120
+    env:
+      READER: ${{ inputs.reader }}
+      FIRST_SEED: ${{ inputs.first_seed }}
+      SEEDS: ${{ inputs.seeds }}
+      TRIALS: ${{ inputs.trials }}
+      LINEAGEOPS_BUDGET_USD: ${{ inputs.budget_usd }}
+    steps:
+      - name: Check the inputs
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$READER" =~ ^(key|model)$ ]] || fail "reader must be key or model"
+          [[ "$FIRST_SEED" =~ ^[0-9]{1,6}$ ]] || fail "first_seed must be a whole number below 1000000"
+          [[ "$SEEDS" =~ ^([1-9]|10)$ ]] || fail "seeds must be 1 to 10"
+          [[ "$TRIALS" =~ ^[1-3]$ ]] || fail "trials must be 1 to 3"
+          number='^[0-9]+(\.[0-9]+)?$'
+          [[ "$LINEAGEOPS_BUDGET_USD" =~ $number ]] || fail "budget_usd must be a number"
+          awk -v b="$LINEAGEOPS_BUDGET_USD" 'BEGIN { exit !(b > 0 && b <= 2) }' ||
+            fail "budget_usd must be above 0 and at most 2"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Compare using the answer key
+        if: inputs.reader == 'key'
+        shell: bash
+        run: |
+          uv run --no-sync python -m lineageops.compare --reader key \
+            --first-seed "$FIRST_SEED" --seeds "$SEEDS" | tee report.txt
+      - name: Compare using the model
+        if: inputs.reader == 'model'
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          uv run --no-sync python -m lineageops.compare --reader model \
+            --first-seed "$FIRST_SEED" --seeds "$SEEDS" --trials "$TRIALS" | tee report.txt
+      - name: Write the summary
+        run: |
+          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: comparison
+          path: data/compare-*.json
+          if-no-files-found: error
