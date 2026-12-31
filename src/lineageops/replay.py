@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from lineageops.claims import Claim
 from lineageops.domain import Commitment, Records
 from lineageops.forecast import Model, possible_slips, quantile
-from lineageops.planning import Supply, plan, planned_supply
+from lineageops.planning import Supply, demand, plan, planned_supply
 
 Operation = tuple[int, str]
 """Unit number and operation ID."""
@@ -114,6 +114,7 @@ def scores(
 
     result: dict[Operation, tuple[date, float]] = {}
     last = day + timedelta(days=horizon)
+    needs = demand(known, last)
     for level in LEVELS:
         shifted = []
         for item in supply:
@@ -123,7 +124,7 @@ def scores(
                 moved = promised[item.order_id] + slip
                 item = replace(item, available_on=max(moved, day + timedelta(days=1)))
             shifted.append(item)
-        for line in plan(known, shifted).lines:
+        for line in plan(known, shifted, needs).lines:
             if not day < line.need_date <= last:
                 continue
             operation = (line.unit, line.operation_id)

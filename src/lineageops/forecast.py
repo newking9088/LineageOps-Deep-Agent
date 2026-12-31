@@ -5,6 +5,7 @@ different calibrated model; this model abstains instead of applying a delay twic
 """
 
 import math
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -59,8 +60,8 @@ def possible_slips(
     basis = "supplier"
     if len(slips) < MIN_HISTORY:
         slips, basis = model.pooled, "all suppliers"
-    earliest = day + timedelta(days=1)
-    return [s for s in slips if promised + timedelta(days=s) >= earliest], basis
+    # The slips are sorted, so those too early to happen now are at the front.
+    return slips[bisect_right(slips, (day - promised).days) :], basis
 
 
 def predict(model: Model, order: OrderLine, promised: date, day: date) -> Forecast:

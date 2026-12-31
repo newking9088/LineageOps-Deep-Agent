@@ -194,9 +194,36 @@ def actual_supply(truth: list[OrderTruth]) -> list[Supply]:
     ]
 
 
-def plan(records: Records, supply: list[Supply]) -> Plan:
-    """Give stock and supply to operations in schedule order."""
+def demand(records: Records, until: date = date.max) -> list[tuple]:
+    """What each operation needs up to a day, in schedule order. Checks the records."""
     records.validate()
+    offsets = {o.operation_id: timedelta(days=o.day_offset) for o in records.operations}
+    needs = (
+        (
+            unit.start_date + offsets[bom.operation_id],
+            unit.number,
+            bom.operation_id,
+            bom.part_number,
+            bom.revision,
+            bom.quantity,
+        )
+        for bom in records.bom
+        for unit in records.units
+        if bom.first_unit <= unit.number <= bom.last_unit
+    )
+    return sorted(need for need in needs if need[0] <= until)
+
+
+def plan(
+    records: Records, supply: list[Supply], needs: list[tuple] | None = None
+) -> Plan:
+    """Give stock and supply to operations in schedule order.
+
+    Pass `needs` from `demand` to plan the same records several times, or only up to
+    a day. Later needs never change earlier ones.
+    """
+    if needs is None:
+        needs = demand(records)
     orders = {o.order_id: o for o in records.orders}
     totals = defaultdict(int)
     for item in supply:
@@ -233,23 +260,8 @@ def plan(records: Records, supply: list[Supply]) -> Plan:
     for pool in pools.values():
         pool.sort(key=lambda entry: (entry[0], entry[2] or ""))
 
-    offsets = {o.operation_id: o.day_offset for o in records.operations}
-    demand = sorted(
-        (
-            unit.start_date + timedelta(days=offsets[bom.operation_id]),
-            unit.number,
-            bom.operation_id,
-            bom.part_number,
-            bom.revision,
-            bom.quantity,
-        )
-        for bom in records.bom
-        for unit in records.units
-        if bom.first_unit <= unit.number <= bom.last_unit
-    )
-
     lines = []
-    for need, unit, operation, number, revision, quantity in demand:
+    for need, unit, operation, number, revision, quantity in needs:
         on_time = min(reserved.get((unit, operation, number, revision), 0), quantity)
         remaining = quantity - on_time
         ready = date.min

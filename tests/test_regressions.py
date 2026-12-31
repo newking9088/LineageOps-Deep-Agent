@@ -27,7 +27,7 @@ from lineageops.extract import matches
 from lineageops.forecast import fit, predict
 from lineageops.generate import Scenario
 from lineageops.planning import Line, approved_alternates, planned_supply
-from lineageops.score_forecast import cases
+from lineageops.score_forecast import Case, cases, summarize
 
 
 def day(n):
@@ -305,6 +305,14 @@ class ForecastRegressions(unittest.TestCase):
         )
         truth = OrderTruth("PO1", "partial_shipment", ((day(1), 2), (day(20), 8)))
         self.assertEqual(len(cases(Scenario(records, [truth], []), -2)), 1)
+
+    def test_errors_are_compared_on_the_same_orders(self):
+        def case(error, promise_error):
+            return Case(True, None, None, error, promise_error, 1.0, 1.0)
+
+        found = summarize([case(4, 6), case(None, 0)])
+        self.assertEqual((found["error_days"], found["promise_error_days"]), (4, 6))
+        self.assertEqual(found["promise_error_without_forecast"], 0)
 
     def test_unknown_order_is_not_forecast(self):
         records = Records(

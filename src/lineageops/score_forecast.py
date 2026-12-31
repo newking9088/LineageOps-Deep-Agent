@@ -111,7 +111,13 @@ def summarize(results: list[Case]) -> dict[str, float]:
         "coverage_late": mean(c.in_range for c in late),
         "width_days": mean(c.width for c in results),
         "error_days": mean(c.error for c in results),
-        "promise_error_days": mean(c.promise_error for c in results),
+        # On the orders that have a forecast, so that the two errors compare.
+        "promise_error_days": mean(
+            c.promise_error for c in results if c.error is not None
+        ),
+        "promise_error_without_forecast": mean(
+            c.promise_error for c in results if c.error is None
+        ),
         # Brier score: mean squared error of a probability. Lower is better.
         "brier": mean(
             (c.late_probability - c.late) ** 2
