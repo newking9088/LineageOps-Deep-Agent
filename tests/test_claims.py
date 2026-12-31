@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -132,6 +133,28 @@ class BudgetTests(unittest.TestCase):
         again.read(message("hello"), ORDER)
         self.assertEqual(model.calls, 1)
         self.assertAlmostEqual(again.budget.spent, 0.000225)
+
+    def test_calls_from_several_threads_are_all_counted(self):
+        budget = Budget(self.folder / "spend.json", 1.0, "gpt-6-luna")
+
+        def spend(_):
+            budget.check(1000, 200)
+            budget.add(1000, 200)
+
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(spend, range(200)))
+        self.assertAlmostEqual(budget.spent, 200 * 0.000225)
+
+    def test_cost_of_saved_answers_is_added_up_across_threads(self):
+        model = FakeModel(reading("none", ""))
+        first = self.extractor(1.0, model)
+        texts = [message(f"hello {n}") for n in range(100)]
+        for text in texts:
+            first.read(text, ORDER)
+        again = self.extractor(1.0, model)
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda m: again.read(m, ORDER), texts))
+        self.assertAlmostEqual(again.cost_usd, first.cost_usd)
 
     def test_unknown_price_is_refused(self):
         with self.assertRaises(ValueError):

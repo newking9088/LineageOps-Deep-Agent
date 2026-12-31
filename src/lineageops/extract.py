@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import threading
 from collections import Counter
 from pathlib import Path
 from random import Random
@@ -50,6 +51,7 @@ class Extractor:
         self.calls = 0
         self.cost_usd = 0.0
         """What the answers used cost when they were first paid for."""
+        self.lock = threading.Lock()
 
     def read(self, message: Message, order: OrderLine) -> Reading:
         text = prompt(message, order)
@@ -60,7 +62,7 @@ class Extractor:
         paid = saved.with_suffix(".cost")
         if saved.exists():
             if paid.exists():
-                self.cost_usd += float(paid.read_text(encoding="utf-8"))
+                self._count(float(paid.read_text(encoding="utf-8")))
             return Reading.model_validate_json(saved.read_text(encoding="utf-8"))
         # Three characters a token overstates the input, which is the safe side.
         self.budget.check(len(SYSTEM + text) // 3 + 500, MAX_OUTPUT_TOKENS)
@@ -68,13 +70,17 @@ class Extractor:
         self.calls += 1
         usage = answer["raw"].usage_metadata
         cost = self.budget.add(usage["input_tokens"], usage["output_tokens"])
-        self.cost_usd += cost
+        self._count(cost)
         if answer["parsed"] is None:
             raise Unsupported("the model returned no readable answer")
         self.cache.mkdir(parents=True, exist_ok=True)
         paid.write_text(str(cost), encoding="utf-8")
         saved.write_text(answer["parsed"].model_dump_json(), encoding="utf-8")
         return answer["parsed"]
+
+    def _count(self, cost: float) -> None:
+        with self.lock:
+            self.cost_usd += cost
 
     def claim(self, message: Message, order: OrderLine) -> Claim:
         return accept(self.read(message, order), message, order)
