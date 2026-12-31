@@ -13,12 +13,16 @@ from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Literal
 
+import jsonschema  # noqa: F401
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AuthContext, StaticTokenVerifier
 
 from lineageops.claims import Kind, Reading
 from lineageops.desk import Desk, NotFound, chosen, open_desk
+
+# The MCP client imports `jsonschema` on the first tool call. That reads files, and
+# Studio stops a run that does so in its event loop. So it is imported above.
 
 PORTS = {"planning": 8101, "engineering": 8102, "messages": 8103}
 

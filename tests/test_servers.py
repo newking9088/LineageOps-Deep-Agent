@@ -1,6 +1,8 @@
 import asyncio
 import os
 import socket
+import subprocess
+import sys
 import unittest
 import urllib.request
 from datetime import date
@@ -62,6 +64,27 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
             async with Client(serve(name, DESK, own)) as client:
                 for tool in await client.list_tools():
                     self.assertTrue(tool.annotations.read_only_hint)
+
+
+class StudioTests(unittest.TestCase):
+    def test_the_first_tool_call_does_not_block_the_event_loop(self):
+        # In a new process, because only the first call imports what it needs.
+        code = """
+import asyncio
+from datetime import date
+from blockbuster import blockbuster_ctx
+from lineageops.agent import connect
+from lineageops.desk import open_desk
+
+async def call(desk):
+    [tool] = [t for t in await connect(desk, "planner") if t.name == "list_shortages"]
+    with blockbuster_ctx():
+        await tool.ainvoke({})
+
+asyncio.run(call(open_desk(1, date(2027, 4, 26))))
+"""
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace"))
 
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
