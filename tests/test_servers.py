@@ -23,9 +23,6 @@ ROOT = Path(__file__).parents[1]
 with tempfile.TemporaryDirectory() as folder:
     create(Path(folder) / "company.sqlite3", generate(1, "dev").records)
     DESKS = open_desks(Path(folder) / "company.sqlite3", date(2027, 4, 26))
-LOGS = tempfile.TemporaryDirectory()
-unittest.addModuleCleanup(LOGS.cleanup)
-LOG = Audit(Path(LOGS.name) / "audit.sqlite3")
 OWN_TOOLS = {
     "planning": {
         "list_shortages",
@@ -38,6 +35,13 @@ OWN_TOOLS = {
 }
 # Valid arguments, so that a refusal can only come from the permission check.
 ORDER = {"order_id": DESKS["planning"].records.orders[0].order_id}
+
+
+def setUpModule():
+    global LOG
+    folder = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(folder.cleanup)
+    LOG = Audit(Path(folder.name) / "audit.sqlite3")
 
 
 async def names(client: Client) -> set[str]:
