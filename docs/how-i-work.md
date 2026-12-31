@@ -6,7 +6,7 @@ Each change should be traceable from the reason for it to the release that shipp
 
 | Item | Convention | Example |
 |---|---|---|
-| Issue title | The outcome, starting with a verb | `Predict remaining useful life with a baseline model` |
+| Issue title | The outcome, starting with a verb | `Warn when a late part will stop an operation` |
 | Issue body | The problem, then `Done when:` with a check | |
 | Milestone | The release it ships in | `v0.1.0` |
 | Branch | The issue number and a short name | `1-set-up-workflow` |

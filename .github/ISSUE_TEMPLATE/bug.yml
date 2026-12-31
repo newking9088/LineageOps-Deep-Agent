@@ -34,6 +34,9 @@ body:
         - Forecast
         - Message reading
         - Agent
+        - Approval
+        - Audit log
+        - MCP servers or sign-in
         - Comparison
         - Telemetry
         - CI or docs

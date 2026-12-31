@@ -45,7 +45,7 @@ uv build
 - A line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md), if someone running the project would notice.
 - Updated docs, and a [decision record](docs/decisions/README.md) if you change how the system is designed.
 - Evaluation results in the pull request, if you change prompts, the model, or retrieval.
-- A short commit message that starts with a verb, such as `Add a remaining-life baseline`.
+- A short commit message that starts with a verb, such as `Add a check for expired promises`.
 
 ## Labels
 
