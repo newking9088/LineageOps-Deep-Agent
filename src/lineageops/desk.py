@@ -496,6 +496,7 @@ class MessageDesk(Reader):
             return {"supported": False, "reason": str(error)}
         return {
             "supported": True,
+            "checked": "The words match. Code cannot confirm what they mean.",
             "message_id": message_id,
             "order_id": claim.order_id,
             "kind": claim.kind,

@@ -28,7 +28,7 @@ try:
 except ImportError:
     TracerProvider = None
 
-SECRET = "PO-1 SECRET-PHRASE is fine."
+SECRET = "PO-1 SECRET-PHRASE is on schedule."
 
 
 class SwitchTests(unittest.TestCase):

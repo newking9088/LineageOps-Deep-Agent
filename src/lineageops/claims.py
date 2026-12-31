@@ -1,8 +1,8 @@
 """Claims taken from supplier messages, and the check that the text supports them.
 
 A model proposes a claim. Code accepts it only when the quoted evidence is in the
-message and states the claim's date and quantity. The check reads dates the supplier
-may write. It cannot tell whether the model understood what a date means.
+message and states the claim's date, quantity, or kind, without negating it. This
+matches words. It cannot tell whether the model understood what they mean.
 """
 
 import calendar
@@ -66,6 +66,49 @@ class Unsupported(ValueError):
     """The quoted text does not support the claim."""
 
 
+# Words that state each kind without a date. A supplier who words it another way is
+# rejected, which is the safer mistake.
+CUES = {
+    "on_schedule": (
+        r"on schedule|on track|on time|unchanged|no changes?|nothing new|"
+        r"no surprises|tracking to plan|is good|holds?|confirmed"
+    ),
+    "possible_delay": (
+        r"may|might|could|delay\w*|slip\w*|late|risk\w*|tight|pressure|slow|"
+        r"backed up|backlog|not promising|will advise|problem|issue|waiting"
+    ),
+}
+NEGATION = r"(?:\b(?:no|not|never|cannot|without|unable)\b|n't\b|\bno longer\b)"
+
+
+def clause_start(text: str, at: int) -> int:
+    """Where the clause that holds position `at` begins."""
+    breaks = re.finditer(r"[.;:!?,]\s|\bbut\b|\bnow\b", text[:at])
+    return max((m.end() for m in breaks), default=0)
+
+
+def negated(text: str, at: int) -> bool:
+    """Whether a negation before `at`, in its clause, turns the statement round.
+
+    "Will not land until June 6" still states June 6, so "until" and "before" after
+    the negation keep the date.
+    """
+    lead = text[clause_start(text, at) : at]
+    found = list(re.finditer(NEGATION, lead, re.IGNORECASE))
+    if not found:
+        return False
+    return not re.search(r"\b(?:until|till|before)\b", lead[found[-1].end() :])
+
+
+def cued(text: str, kind: str, spans: list[tuple[int, int]]) -> bool:
+    """Whether a quote holds words that state `kind`, and they are not negated."""
+    for match in re.finditer(rf"\b(?:{CUES[kind]})\b", text, re.IGNORECASE):
+        inside = any(a <= match.start() and match.end() <= b for a, b in spans)
+        if inside and not negated(text, match.start()):
+            return True
+    return False
+
+
 def mentions(
     text: str, day: date, precision: str | None, contract: date
 ) -> list[tuple[int, int]]:
@@ -127,6 +170,11 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
             if any(q <= start and end <= q + len(evidence) for q in quotes)
         ]
 
+    if reading.kind in CUES:
+        spans = [(q, q + len(evidence)) for q in quotes]
+        if not cued(message.text, reading.kind, spans):
+            raise Unsupported(f"the evidence does not say {reading.kind}")
+
     def read(value: str | None, precision: str | None) -> date | None:
         if value is None:
             return None
@@ -134,8 +182,11 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
             day = date.fromisoformat(value)
         except ValueError:
             raise Unsupported(f"{value!r} is not a date") from None
-        if not quoted(day, precision):
+        stated = quoted(day, precision)
+        if not stated:
             raise Unsupported(f"the evidence does not state {value}")
+        if all(negated(message.text, start) for start, _ in stated):
+            raise Unsupported(f"the message negates {value}")
         if precision == "week":
             day -= timedelta(days=day.weekday())
         return day

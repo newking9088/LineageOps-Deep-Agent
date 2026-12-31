@@ -10,6 +10,7 @@ from lineageops.claims import Reading, Unsupported, accept, states
 from lineageops.domain import Message, OrderLine
 from lineageops.extract import Extractor
 from lineageops.generate import generate
+from lineageops.wording import TEMPLATES
 
 DUE = date(2027, 6, 1)
 ORDER = OrderLine("PO-1", "X", "S01", 8, DUE, date(2027, 1, 1))
@@ -72,6 +73,52 @@ class SupportTests(unittest.TestCase):
             reading("on_schedule", text, date="2027-06-01"), message(text), ORDER
         )
         self.assertIsNone(claim.date)
+
+    def test_negated_and_empty_quotes_are_rejected(self):
+        cases = [
+            ("on_schedule", "PO-1 is no longer on schedule.", "on schedule", {}),
+            ("on_schedule", "Hello.", "e", {}),
+            ("on_schedule", "PO-1 is on schedule.", "e", {}),
+            ("possible_delay", "PO-1 will not slip.", "slip", {}),
+            (
+                "new_date",
+                "We cannot ship PO-1 by June 6.",
+                "June 6",
+                {"date": "2027-06-06"},
+            ),
+            (
+                "new_date",
+                "Do not expect delivery on June 6.",
+                "Do not expect delivery on June 6.",
+                {"date": "2027-06-06"},
+            ),
+        ]
+        for kind, text, quote, values in cases:
+            with self.subTest(text=text, quote=quote), self.assertRaises(Unsupported):
+                accept(reading(kind, quote, **values), message(text), ORDER)
+
+    def test_a_negation_that_still_states_the_date_is_accepted(self):
+        for text in (
+            "PO-1 will not land until June 6.",
+            "Realistically you will not see it before June 6.",
+            "Not May 30, now June 6.",
+        ):
+            with self.subTest(text=text):
+                claim = accept(
+                    reading("new_date", text, date="2027-06-06"), message(text), ORDER
+                )
+                self.assertEqual(claim.date, date(2027, 6, 6))
+
+    def test_every_generated_wording_is_still_accepted(self):
+        for split, kinds in TEMPLATES.items():
+            for kind in ("on_schedule", "retraction", "possible_delay"):
+                for template in kinds[kind]:
+                    text = template.format(order="PO-1")
+                    asked = "possible_delay" if kind == "possible_delay" else None
+                    with self.subTest(split=split, text=text):
+                        accept(
+                            reading(asked or "on_schedule", text), message(text), ORDER
+                        )
 
     def test_ways_of_writing_a_date(self):
         day = date(2027, 6, 7)
