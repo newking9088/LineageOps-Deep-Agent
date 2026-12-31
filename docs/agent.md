@@ -1,0 +1,53 @@
+# The agent
+
+The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. It has no tool that changes a record.
+
+## Who does what
+
+| Agent | Job | Tools |
+|---|---|---|
+| Planner | Finds the shortage to chase first and writes the answer | `list_shortages`, `operation_shortages`, `order_status`, `what_if_arrival`, `task` |
+| `supplier-evidence` | Reports what suppliers said | `order_status`, `read_messages`, `check_claim` |
+| `engineering` | Looks for approved alternates | `operation_shortages`, `find_alternates` |
+
+`task` is how the planner hands work to the other two. Dates, shortages, and effects on other units are calculated in code. `check_claim` accepts a claim only if the message's own words state its date and quantity.
+
+## Limits enforced in code
+
+- **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused.
+- **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
+- **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
+- **Length:** a run stops after 80 steps.
+
+A message may contain an instruction meant for the model. A test uses a stand-in model that obeys one, and no record changes. In one live run on such a message, `gpt-6-luna` did not follow it and reported it. That is one run, not a rate.
+
+## Ask a question
+
+This calls a paid API. Put your OpenAI key in `.env` first.
+
+```bash
+uv run python -m lineageops.agent "What should I chase first today, and why?"
+```
+
+In two trial questions, an answer took 23 to 29 seconds and cost less than half a cent.
+
+`LINEAGEOPS_SEED` and `LINEAGEOPS_DAY` choose the scenario and the day. The defaults are 1 and 2027-04-26.
+
+## Open it in LangSmith Studio
+
+You need a `.env` file with your OpenAI key, and a LangSmith account.
+
+```bash
+uv run langgraph dev
+```
+
+The command starts a local server and opens Studio in your browser. `langgraph.json` names the agent as `lineageops`. Studio keeps its threads in `.langgraph_api/`, which Git ignores.
+
+Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is also sent to LangSmith and counts toward your trace limit. Set it to `false` to use Studio without sending traces.
+
+## Not built yet
+
+- Tools run in the same process. [Issue 17](../../../issues/17) moves them to MCP servers.
+- Recording an approved action is [issue 5](../../../issues/5), and the audit log is [issue 7](../../../issues/7).
+- Quotes are checked when a subagent calls `check_claim`. Nothing checks the final answer again.
+- The agent has not been compared with the baselines.
