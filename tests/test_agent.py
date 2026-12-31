@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import chdir
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -273,7 +274,9 @@ class StudioTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("studio_agent", ROOT / path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "not-a-key"}):
+        # The graph opens its spending ledger in the current folder.
+        settings = patch.dict(os.environ, {"OPENAI_API_KEY": "not-a-key"})
+        with tempfile.TemporaryDirectory() as folder, chdir(folder), settings:
             graph = getattr(module, name)()
         self.assertEqual(graph.name, "lineageops")
 
