@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import tempfile
+import time
 import unittest
 from contextlib import chdir
 from dataclasses import replace
@@ -17,7 +18,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
-from lineageops.agent import TOOLS, build, in_process
+from lineageops.agent import (
+    DELEGATIONS,
+    PLANNER_MODEL_CALLS,
+    SUBAGENT_MODEL_CALLS,
+    TOOLS,
+    build,
+    in_process,
+)
 from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget, OverBudget
@@ -229,6 +237,73 @@ class ToolTests(AgentCase):
         with self.assertRaises(ValueError):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(len(model.sent), 1)
+
+
+def looping(n: int) -> list[AIMessage]:
+    return [
+        AIMessage(
+            "",
+            tool_calls=[
+                {
+                    "name": "order_status",
+                    "args": {"order_id": "PO-00001"},
+                    "id": f"c{i}",
+                }
+            ],
+        )
+        for i in range(n)
+    ]
+
+
+class LimitTests(AgentCase):
+    def test_a_looping_subagent_is_stopped(self):
+        model, _, _ = self.run_agent(
+            [
+                delegate("supplier-evidence"),
+                *looping(SUBAGENT_MODEL_CALLS),
+                AIMessage("Done."),
+            ],
+            limit=100.0,
+        )
+        self.assertEqual(len(model.sent), SUBAGENT_MODEL_CALLS + 2)
+        self.assertIn("limit", model.sent[-1][-1].text)
+
+    def test_delegations_are_limited(self):
+        replies = []
+        for _ in range(DELEGATIONS):
+            replies += [delegate("engineering"), AIMessage("None.")]
+        model, messages, _ = self.run_agent(
+            [*replies, delegate("engineering"), AIMessage("Done.")], limit=100.0
+        )
+        self.assertEqual(len(model.sent), 2 * DELEGATIONS + 2)
+        self.assertEqual(messages[-2].status, "error")
+
+    def test_a_looping_planner_ends_with_a_reason(self):
+        model, messages, _ = self.run_agent(
+            looping(PLANNER_MODEL_CALLS + 5), limit=100.0
+        )
+        self.assertEqual(len(model.sent), PLANNER_MODEL_CALLS)
+        self.assertIn("Model call limits exceeded", messages[-1].text)
+
+    def test_a_step_that_takes_too_long_is_stopped(self):
+        class Slow(Scripted):
+            def _generate(self, *args, **kwargs):
+                time.sleep(1)
+                return super()._generate(*args, **kwargs)
+
+        async def run():
+            agent = await build(
+                servers(self.log),
+                [],
+                self.trail,
+                Slow(replies=[AIMessage("Late.")]),
+                Budget(self.spend, 1.0, "gpt-6-luna"),
+            )
+            await agent.ainvoke({"messages": [("user", "q")]})
+
+        with patch("lineageops.agent.STEP_SECONDS", 0.2):
+            with self.assertRaises(TimeoutError):
+                asyncio.run(run())
 
 
 class InjectionTests(AgentCase):

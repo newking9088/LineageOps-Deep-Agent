@@ -23,6 +23,10 @@ from deepagents import (
     register_harness_profile,
 )
 from fastmcp import Client, FastMCP
+from langchain.agents.middleware import (
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+)
 from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
@@ -56,7 +60,19 @@ class NothingWaiting(Exception):
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
-MAX_STEPS = 80
+# One run makes at most PLANNER_MODEL_CALLS + DELEGATIONS * SUBAGENT_MODEL_CALLS
+# model calls. MAX_STEPS only guards the planner's own graph, and is set high enough
+# that the model call limit is reached first.
+PLANNER_MODEL_CALLS = 20
+DELEGATIONS = 6
+SUBAGENT_MODEL_CALLS = 15
+TOOL_CALLS = 40
+"""Tool calls for the planner, and for each delegation."""
+MAX_STEPS = 200
+STEP_SECONDS = 180
+"""One step of the planner, which can be a whole delegation."""
+RUN_SECONDS = 600
+"""A whole question, not counting the time a person takes to decide."""
 FILE_TOOLS = {
     "ls",
     "read_file",
@@ -177,9 +193,11 @@ async def build(
         else ""
     )
 
-    def limits(agent: str) -> list:
+    def limits(agent: str, model_calls: int) -> list:
         return [
             AuditTrail(trail, agent),
+            ModelCallLimitMiddleware(run_limit=model_calls, exit_behavior="end"),
+            ToolCallLimitMiddleware(run_limit=TOOL_CALLS),
             AllowedTools(TOOLS[agent]),
             SpendingCap(budget, MAX_OUTPUT_TOKENS),
         ]
@@ -190,7 +208,10 @@ async def build(
         model=model,
         tools=tools["planner"],
         system_prompt=PLANNER + note,
-        middleware=limits("planner"),
+        middleware=[
+            *limits("planner", PLANNER_MODEL_CALLS),
+            ToolCallLimitMiddleware(tool_name="task", run_limit=DELEGATIONS),
+        ],
         subagents=[
             {
                 "name": "supplier-evidence",
@@ -199,7 +220,7 @@ async def build(
                 ),
                 "system_prompt": SUPPLIER + note,
                 "tools": tools["supplier-evidence"],
-                "middleware": limits("supplier-evidence"),
+                "middleware": limits("supplier-evidence", SUBAGENT_MODEL_CALLS),
             },
             {
                 "name": "engineering",
@@ -208,12 +229,13 @@ async def build(
                 ),
                 "system_prompt": ENGINEERING + note,
                 "tools": tools["engineering"],
-                "middleware": limits("engineering"),
+                "middleware": limits("engineering", SUBAGENT_MODEL_CALLS),
             },
         ],
         name="lineageops",
         checkpointer=checkpointer,
     )
+    graph.step_timeout = STEP_SECONDS
     return graph.with_config({"recursion_limit": MAX_STEPS})
 
 
@@ -317,12 +339,13 @@ async def ask(question: str | None, thread: str, person: str | None = None) -> s
         if not question and not (await agent.aget_state(settings)).next:
             raise NothingWaiting(f"You have nothing waiting in thread {thread}.")
         asked = {"messages": [("user", question)]} if question else None
-        result = await agent.ainvoke(asked, settings)
+        result = await asyncio.wait_for(agent.ainvoke(asked, settings), RUN_SECONDS)
         while waiting := result.get("__interrupt__"):
             answers = {}
             for pause in waiting:
                 answers[pause.id] = await asyncio.to_thread(ask_person, pause.value)
-            result = await agent.ainvoke(Command(resume=answers), settings)
+            resumed = agent.ainvoke(Command(resume=answers), settings)
+            result = await asyncio.wait_for(resumed, RUN_SECONDS)
     return result["messages"][-1].text
 
 

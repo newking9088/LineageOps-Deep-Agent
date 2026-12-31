@@ -19,7 +19,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 - **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused. The [MCP servers](servers.md) that hold the tools also check each call, by person and program. They cannot tell the planner from its subagents. If the person may not use a tool, the agents are told so, and are asked to say that instead of "nothing was found".
 - **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
-- **Length:** a run stops after 80 steps.
+- **Length:** the planner makes at most 20 model calls and 6 delegations in a run, and each delegation at most 15 model calls, so a run makes at most 110. The planner, and each delegation, make at most 40 tool calls. A step of the planner stops after 3 minutes. On the command line, a run also stops after 10 minutes, not counting the time you take to decide. The counts start again when a run carries on after your decision.
 - **Audit:** every question, model call, tool call, and answer is written to the [audit log](audit.md). If it cannot be written, the run stops.
 
 A message may contain an instruction meant for the model. Tests use a stand-in model that obeys one. No record changes, and no action is recorded without a person's approval. In one live run on such a message, `gpt-6-luna` did not follow it and reported it. That is one run, not a rate.
