@@ -14,13 +14,18 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "deepagents>=0.7.58",
     "langchain-openai>=1.4",
     "pydantic>=2",
     "python-dotenv>=1",
 ]
 
 [dependency-groups]
-dev = ["ruff>=0.15.17"]
+dev = [
+    "colorama>=0.4.6 ; sys_platform == 'win32'",
+    "langgraph-cli[inmem]>=0.5.0",
+    "ruff>=0.15.17",
+]
 
 [tool.ruff]
 lint.select = ["E", "F", "I", "UP"]
