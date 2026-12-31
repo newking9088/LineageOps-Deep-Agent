@@ -34,7 +34,7 @@ def apply_claims(
 ) -> tuple[Records, list[Supply], set[str]]:
     """Return records and supply as the claims describe them, and the doubted orders.
 
-    A claim counts until the planning system records a newer date.
+    A claim counts until the planning system records a date on the same day or later.
     """
     changed: dict[str, date] = {}
     system: dict[str, date] = {}
@@ -44,7 +44,7 @@ def apply_claims(
     current = {
         order_id: claim
         for order_id, claim in latest_claims(claims, day).items()
-        if claim.known_on >= changed[order_id]
+        if claim.known_on > changed.get(order_id, date.min)
     }
 
     contract = {o.order_id: o.contract_date for o in records.orders}
@@ -55,7 +55,7 @@ def apply_claims(
             if claim.precision == "week":
                 monday = stated - timedelta(days=stated.weekday())
                 sunday = monday + timedelta(days=6)
-                if monday <= system[order_id] <= sunday:
+                if monday <= system.get(order_id, date.min) <= sunday:
                     continue  # The system holds an exact date the words allow.
                 stated = sunday  # The latest date the words allow.
             added.append(Commitment(order_id, stated, claim.known_on))
@@ -93,7 +93,7 @@ def scores(
     """
     known, supply, doubted = apply_claims(records.as_of(day), claims, day)
     orders = {o.order_id: o for o in known.orders}
-    promised = {}
+    promised = {o.order_id: o.contract_date for o in known.orders}
     for commitment in sorted(known.commitments, key=lambda c: c.known_on):
         promised[commitment.order_id] = commitment.promised_date
 
@@ -101,6 +101,10 @@ def scores(
     for item in supply:
         order_id = item.order_id
         if item.available_on is None or item.available_on <= day or order_id in slips:
+            continue
+        if promised[order_id] != orders[order_id].contract_date:
+            # The history measures delay against contract dates. A revised date
+            # already includes the delay, so it is used as given.
             continue
         values = possible_slips(model, orders[order_id], promised[order_id], day)[0]
         if order_id in doubted:
@@ -115,7 +119,8 @@ def scores(
         for item in supply:
             values = slips.get(item.order_id)
             if values and item.available_on and item.available_on > day:
-                moved = item.available_on + timedelta(days=quantile(values, level))
+                slip = timedelta(days=quantile(values, level))
+                moved = promised[item.order_id] + slip
                 item = replace(item, available_on=max(moved, day + timedelta(days=1)))
             shifted.append(item)
         for line in plan(known, shifted).lines:

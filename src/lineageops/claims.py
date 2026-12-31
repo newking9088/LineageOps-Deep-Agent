@@ -66,39 +66,63 @@ class Unsupported(ValueError):
     """The quoted text does not support the claim."""
 
 
-def spellings(day: date, contract: date) -> list[str]:
-    """Patterns for the ways a message may state `day`."""
-    names = (calendar.month_name[day.month], calendar.month_abbr[day.month])
-    month = "(?:" + "|".join(names) + r")\.?"
-    patterns = [
-        day.isoformat(),
-        rf"{month} {day.day}(?:st|nd|rd|th)?",
-        rf"{day.day}(?:st|nd|rd|th)? (?:of )?{month}",
-        rf"0?{day.month}/0?{day.day}",
-    ]
-    if day > contract:
-        patterns.append(rf"{(day - contract).days} days after")
-    return [rf"(?<![\w/-]){p}(?![\w/-])" for p in patterns]
-
-
-def states(evidence: str, day: date, precision: str | None, contract: date) -> bool:
+def mentions(
+    text: str, day: date, precision: str | None, contract: date
+) -> list[tuple[int, int]]:
+    """Where the text states `day`. A date with another year next to it is skipped."""
     days = [day]
     if precision == "week":
         # The text may name any day of that week.
         monday = day - timedelta(days=day.weekday())
         days = [monday + timedelta(days=i) for i in range(7)]
-    return any(
-        re.search(pattern, evidence, re.IGNORECASE)
-        for d in days
-        for pattern in spellings(d, contract)
-    )
+    found = []
+    for d in days:
+        names = (calendar.month_name[d.month], calendar.month_abbr[d.month])
+        month = "(?:" + "|".join(names) + r")\.?"
+        suffix = "(?:st|nd|rd|th)?"
+        other_year = rf"(?![\s,(]+(?:of\s+)?(?!{d.year}\b)(?:19|20)\d\d\b)"
+        patterns = [
+            (d.isoformat(), ""),
+            (f"{month} {d.day}{suffix}", other_year),
+            (f"{d.day}{suffix} (?:of )?{month}", other_year),
+            (f"0?{d.month}/0?{d.day}", f"(?:/(?:{d.year}|{d.year % 100:02d}))?"),
+        ]
+        if d > contract:
+            patterns.append((f"{(d - contract).days} days after", ""))
+        for words, after in patterns:
+            pattern = rf"(?<![\w/-])(?P<words>{words}){after}(?![\w/-])"
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                found.append(match.span("words"))
+    return found
+
+
+def states(text: str, day: date, precision: str | None, contract: date) -> bool:
+    return bool(mentions(text, day, precision, contract))
 
 
 def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
     """Turn a model's reading into a claim, or raise `Unsupported`."""
+    if message.order_id != order.order_id or message.supplier_id != order.supplier_id:
+        raise Unsupported("message and order identities do not match")
+    if message.known_on < order.known_on:
+        raise Unsupported("message predates the known order")
     evidence = reading.evidence.strip()
     if reading.kind != "none" and (not evidence or evidence not in message.text):
         raise Unsupported("the evidence is not in the message")
+    quotes = [m.start() for m in re.finditer(re.escape(evidence), message.text)]
+
+    def quoted(day: date, precision: str | None) -> list[tuple[int, int]]:
+        """Where the quote states a day, read in the whole message.
+
+        A quote can stop before words that change it, such as another year.
+        """
+        return [
+            (start, end)
+            for start, end in mentions(
+                message.text, day, precision, order.contract_date
+            )
+            if any(q <= start and end <= q + len(evidence) for q in quotes)
+        ]
 
     def read(value: str | None, precision: str | None) -> date | None:
         if value is None:
@@ -107,8 +131,10 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
             day = date.fromisoformat(value)
         except ValueError:
             raise Unsupported(f"{value!r} is not a date") from None
-        if not states(evidence, day, precision, order.contract_date):
+        if not quoted(day, precision):
             raise Unsupported(f"the evidence does not state {value}")
+        if precision == "week":
+            day -= timedelta(days=day.weekday())
         return day
 
     # Other kinds carry no date, so whatever the model put there is dropped unread.
@@ -116,8 +142,24 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
     when = read(reading.date, reading.precision) if dated else None
     first = read(reading.first_date, None) if dated else None
     quantity = reading.first_quantity if dated else None
+    if reading.kind == "split_delivery":
+        if first is None or quantity is None or when is None:
+            raise Unsupported("split delivery needs both dates and first quantity")
+        if not 0 < quantity < order.quantity or first >= when:
+            raise Unsupported("invalid split delivery quantity or date order")
+        if reading.precision not in (None, "day"):
+            raise Unsupported("split delivery requires exact days")
+    elif reading.kind == "new_date" and (first is not None or quantity is not None):
+        raise Unsupported("new_date cannot contain split delivery fields")
     if quantity is not None:
-        if not re.search(rf"(?<![\w/-]){quantity}(?![\w/-])", evidence):
+        # The 6 in "June 6" is not a quantity.
+        dates = quoted(first, None) + quoted(when, None)
+        numbers = re.finditer(rf"(?<![\w/-]){quantity}(?![\w/-])", message.text)
+        if not any(
+            any(q <= n.start() and n.end() <= q + len(evidence) for q in quotes)
+            and not any(start <= n.start() < end for start, end in dates)
+            for n in numbers
+        ):
             raise Unsupported(f"the evidence does not state quantity {quantity}")
     if dated and when is None:
         raise Unsupported(f"{reading.kind} needs a date")
@@ -128,7 +170,7 @@ def accept(reading: Reading, message: Message, order: OrderLine) -> Claim:
         known_on=message.known_on,
         kind=reading.kind,
         date=when,
-        precision=reading.precision if when else None,
+        precision=(reading.precision or "day") if when else None,
         first_date=first,
         first_quantity=quantity,
         evidence=evidence,

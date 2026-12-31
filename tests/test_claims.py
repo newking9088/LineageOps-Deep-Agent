@@ -104,7 +104,7 @@ class FakeModel:
         self.answer = answer
         self.calls = 0
 
-    def invoke(self, _messages):
+    def invoke(self, _messages, config=None):
         self.calls += 1
         usage = {"input_tokens": 1000, "output_tokens": 200}
         return {"parsed": self.answer, "raw": SimpleNamespace(usage_metadata=usage)}
@@ -117,7 +117,7 @@ class BudgetTests(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def extractor(self, limit: float, model: FakeModel) -> Extractor:
-        budget = Budget(self.folder / "spend.json", limit, "gpt-6-luna")
+        budget = Budget(self.folder / "spend.sqlite3", limit, "gpt-6-luna")
         return Extractor(model, budget, self.folder / "cache")
 
     def test_cap_stops_the_call_before_it_is_made(self):
@@ -135,11 +135,11 @@ class BudgetTests(unittest.TestCase):
         self.assertAlmostEqual(again.budget.spent, 0.000225)
 
     def test_calls_from_several_threads_are_all_counted(self):
-        budget = Budget(self.folder / "spend.json", 1.0, "gpt-6-luna")
+        budget = Budget(self.folder / "spend.sqlite3", 1.0, "gpt-6-luna")
 
         def spend(_):
-            budget.check(1000, 200)
-            budget.add(1000, 200)
+            token = budget.reserve(1000, 200, f"call {_}")
+            budget.settle(token, 1000, 200)
 
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(spend, range(200)))
@@ -158,7 +158,7 @@ class BudgetTests(unittest.TestCase):
 
     def test_unknown_price_is_refused(self):
         with self.assertRaises(ValueError):
-            Budget(self.folder / "spend.json", 1.0, "some-other-model")
+            Budget(self.folder / "spend.sqlite3", 1.0, "some-other-model")
 
 
 if __name__ == "__main__":

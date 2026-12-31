@@ -8,7 +8,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from lineageops.domain import OrderTruth, Records
+from lineageops.domain import (
+    HoldRelease,
+    InspectionHold,
+    OrderTruth,
+    Receipt,
+    Records,
+    Stock,
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +56,7 @@ class Line:
 @dataclass(frozen=True)
 class Plan:
     lines: tuple[Line, ...]
+    remaining_stock: tuple[Stock, ...] = ()
 
     def shortages(self, from_day: date = date.min) -> list[Line]:
         """Short lines needed on or after `from_day`, earliest first."""
@@ -61,12 +69,11 @@ class Plan:
 def planned_supply(records: Records, day: date) -> list[Supply]:
     """What the planning system expects, using only what was known on `day`."""
     known = records.as_of(day)
+    known.validate()
     promised: dict[str, date] = {}
     for commitment in sorted(known.commitments, key=lambda c: c.known_on):
         promised[commitment.order_id] = commitment.promised_date
 
-    released = {r.order_id: r.released_on for r in known.releases}
-    held = {h.order_id for h in known.holds} - released.keys()
     received: dict[str, list] = defaultdict(list)
     for receipt in known.receipts:
         received[receipt.order_id].append(receipt)
@@ -74,19 +81,104 @@ def planned_supply(records: Records, day: date) -> list[Supply]:
     supply = []
     for order in known.orders:
         outstanding = order.quantity
-        for receipt in received[order.order_id]:
-            outstanding -= receipt.quantity
-            usable = receipt.received_date
-            if order.order_id in held:
-                usable = None
-            elif order.order_id in released:
-                usable = max(usable, released[order.order_id])
-            supply.append(Supply(order.order_id, receipt.quantity, usable))
+        receipts = received[order.order_id]
+        outstanding -= sum(r.quantity for r in receipts)
+        arrived, waiting = _receipt_supply(known, order.order_id, receipts)
+        supply.extend(arrived)
+        if waiting:
+            if waiting > outstanding:
+                raise ValueError("hold quantity exceeds the order")
+            supply.append(Supply(order.order_id, waiting, None))
+            outstanding -= waiting
         if outstanding > 0:
             # Something not yet received cannot arrive before tomorrow.
-            expected = max(promised[order.order_id], day + timedelta(days=1))
+            expected = max(
+                promised.get(order.order_id, order.contract_date),
+                day + timedelta(days=1),
+            )
             supply.append(Supply(order.order_id, outstanding, expected))
     return supply
+
+
+def _receipt_supply(
+    records: Records, order_id: str, receipts: list[Receipt]
+) -> tuple[list[Supply], int]:
+    """Split receipts into usable and held quantities, by replaying each event.
+
+    Also returns the quantity held under a receipt that is not recorded yet. Systems
+    can record a hold before the receipt it belongs to.
+    """
+    holds = [h for h in records.holds if h.order_id == order_id]
+    releases = [r for r in records.releases if r.order_id == order_id]
+    names = [h.hold_id for h in holds]
+    if len(holds) > 1 and (not all(names) or len(set(names)) != len(names)):
+        raise ValueError("multiple holds require unique hold IDs")
+    lots = {r.receipt_id or f"receipt:{i}": r for i, r in enumerate(receipts)}
+    by_name = {h.hold_id: h for h in holds}
+
+    def held_by(release: HoldRelease) -> InspectionHold | None:
+        if release.hold_id:
+            return by_name.get(release.hold_id)
+        if len(holds) > 1:
+            raise ValueError("release must identify its hold when ambiguous")
+        return holds[0] if holds else None
+
+    events = [(r.received_date, 0, i, r) for i, r in enumerate(receipts)]
+    events += [(h.held_on, 2, i, h) for i, h in enumerate(holds)]
+    for i, release in enumerate(releases):
+        hold = held_by(release)
+        if hold is None:
+            continue  # The hold itself is not recorded yet.
+        if release.released_on < hold.held_on:
+            raise ValueError("release is earlier than its hold")
+        # Stock released from an older hold can be held again the same day.
+        order = 1 if release.released_on > hold.held_on else 3
+        events.append((release.released_on, order, i, release))
+
+    # Each segment is [receipt, quantity, usable from, hold name or None].
+    segments: list[list] = []
+    waiting: dict[str, int] = {}
+    for when, _, index, row in sorted(events, key=lambda e: e[:3]):
+        if isinstance(row, Receipt):
+            lot = row.receipt_id or f"receipt:{index}"
+            segments.append([lot, row.quantity, when, None])
+            continue
+        if isinstance(row, InspectionHold):
+            if not row.receipt_id and len(receipts) > 1:
+                raise ValueError("hold must identify its receipt when ambiguous")
+            lot = row.receipt_id or next(iter(lots), "")
+            if lot not in lots:
+                waiting[row.hold_id] = row.quantity
+                continue
+            eligible = [s for s in segments if s[0] == lot and s[3] is None]
+            quantity, name = row.quantity, row.hold_id
+        else:
+            source = held_by(row).hold_id
+            if source in waiting:
+                freed = waiting[source] if row.quantity is None else row.quantity
+                if not 0 < freed <= waiting[source]:
+                    raise ValueError("release quantity exceeds its hold")
+                waiting[source] -= freed
+                continue
+            eligible = [s for s in segments if s[3] == source]
+            held = sum(s[1] for s in eligible)
+            quantity, name = held if row.quantity is None else row.quantity, None
+        if type(quantity) is not int or quantity <= 0:
+            raise ValueError("hold/release quantity must be positive")
+        if sum(s[1] for s in eligible) < quantity:
+            raise ValueError("hold/release quantity exceeds eligible stock")
+        for segment in eligible:
+            taken = min(quantity, segment[1])
+            if taken:
+                segment[1] -= taken
+                segments.append([segment[0], taken, max(segment[2], when), name])
+                quantity -= taken
+    supply = [
+        Supply(order_id, quantity, usable if name is None else None)
+        for _, quantity, usable, name in segments
+        if quantity
+    ]
+    return supply, sum(waiting.values())
 
 
 def actual_supply(truth: list[OrderTruth]) -> list[Supply]:
@@ -104,7 +196,19 @@ def actual_supply(truth: list[OrderTruth]) -> list[Supply]:
 
 def plan(records: Records, supply: list[Supply]) -> Plan:
     """Give stock and supply to operations in schedule order."""
+    records.validate()
     orders = {o.order_id: o for o in records.orders}
+    totals = defaultdict(int)
+    for item in supply:
+        if (
+            item.order_id not in orders
+            or type(item.quantity) is not int
+            or item.quantity <= 0
+        ):
+            raise ValueError("invalid supply identity or quantity")
+        totals[item.order_id] += item.quantity
+        if totals[item.order_id] > orders[item.order_id].quantity:
+            raise ValueError("supply exceeds ordered quantity")
     reserved: dict[tuple[int, str, str, str], int] = defaultdict(int)
     free: dict[tuple[str, str], int] = defaultdict(int)
     for stock in records.stock:
@@ -176,7 +280,13 @@ def plan(records: Records, supply: list[Supply]) -> Plan:
                 order_ids=tuple(used),
             )
         )
-    return Plan(tuple(lines))
+    remaining_stock = tuple(
+        Stock(number, entry[1], revision)
+        for (number, revision), pool in pools.items()
+        for entry in pool
+        if entry[2] is None and entry[1]
+    )
+    return Plan(tuple(lines), remaining_stock)
 
 
 def changed_lines(before: Plan, after: Plan) -> list[tuple[Line, Line]]:
@@ -196,13 +306,39 @@ def approved_alternates(records: Records, line: Line) -> list[str]:
     Using one is a recovery action for a person to approve, so it does not remove
     the shortage from the plan.
     """
-    on_hand: dict[str, int] = defaultdict(int)
-    for stock in records.stock:
-        on_hand[stock.part_number] += stock.quantity
+    return [option.part_number for option in alternate_options(records, line)]
+
+
+@dataclass(frozen=True)
+class AlternateOption:
+    part_number: str
+    revision: str
+    available_quantity: int
+    required_quantity: int
+    requires_approval: bool = True
+
+
+def alternate_options(records: Records, line: Line) -> list[AlternateOption]:
+    """Offer only free stock left after all base demand and reservations.
+
+    Offers do not reserve stock; an approved action must replan all affected units.
+    """
+    free = {
+        (s.part_number, s.revision): s.quantity
+        for s in plan(records, []).remaining_stock
+    }
     return [
-        a.alternate_number
+        AlternateOption(
+            a.alternate_number,
+            a.alternate_revision,
+            free[a.alternate_number, a.alternate_revision],
+            line.short_quantity,
+        )
         for a in records.alternates
         if a.part_number == line.part_number
+        and a.revision == line.revision
         and a.first_unit <= line.unit <= a.last_unit
-        and on_hand[a.alternate_number] >= line.short_quantity > 0
+        and free.get((a.alternate_number, a.alternate_revision), 0)
+        >= line.short_quantity
+        > 0
     ]

@@ -67,7 +67,9 @@ class ReplayTests(unittest.TestCase):
 
     def test_week_that_holds_the_system_date_changes_nothing(self):
         data = records()
-        data.commitments.append(Commitment("PO-1", date(2027, 6, 17), TODAY))
+        data.commitments.append(
+            Commitment("PO-1", date(2027, 6, 17), TODAY - timedelta(1))
+        )
         week = replace(claim("new_date", day=date(2027, 6, 14)), precision="week")
         changed, _, _ = apply_claims(data, [week], TODAY)
         self.assertEqual(changed.commitments, data.commitments)
@@ -76,6 +78,16 @@ class ReplayTests(unittest.TestCase):
         week = replace(claim("new_date", day=date(2027, 6, 14)), precision="week")
         changed, _, _ = apply_claims(records(), [week], TODAY)
         self.assertEqual(changed.commitments[-1].promised_date, date(2027, 6, 20))
+
+    def test_system_date_recorded_the_same_day_is_kept(self):
+        data = records()
+        data.commitments.append(Commitment("PO-1", DUE, TODAY))
+        same_day = claim("new_date", day=NEED + timedelta(9))
+        self.assertEqual(risk([same_day], data=data), risk([], data=data))
+
+    def test_revised_date_is_not_delayed_again(self):
+        # A usual delay on top of June 9 would miss the June 11 need.
+        self.assertEqual(risk([claim("new_date", day=date(2027, 6, 9))]), 0.0)
 
     def test_vague_warning_raises_the_risk_without_making_it_certain(self):
         warned = risk([claim("possible_delay")])

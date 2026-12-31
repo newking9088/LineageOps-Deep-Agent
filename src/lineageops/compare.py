@@ -12,15 +12,17 @@ import hashlib
 import json
 import os
 import pickle
+import platform
 import statistics
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import timedelta
+from importlib.metadata import version
 from pathlib import Path
 
-from lineageops.budget import Budget, OverBudget
+from lineageops.budget import PRICE_VERSION, Budget, OverBudget
 from lineageops.claims import Claim, Unsupported
-from lineageops.extract import MODEL, Extractor, matches, openai_model
+from lineageops.extract import MODEL, SYSTEM, Extractor, matches, openai_model
 from lineageops.forecast import fit
 from lineageops.generate import TEMPLATES, Scenario, generate
 from lineageops.metrics import Run, lead_by_scenario, measure, threshold_for
@@ -48,16 +50,18 @@ def decision_days(scenario: Scenario):
 
 def replay(scenario: Scenario, claims: list[Claim]) -> Run:
     records = scenario.records
-    model = fit(records.history)
-    daily = {
-        day: scores(records, model, claims, day, HORIZON_DAYS)
-        for day in decision_days(scenario)
-    }
+    days = list(decision_days(scenario))
+    model = fit(records.as_of(days[0]).history)
+    daily = {day: scores(records, model, claims, day, HORIZON_DAYS) for day in days}
     truth = plan(records, actual_supply(scenario.truth))
     stops = {
         (line.unit, line.operation_id): line.need_date for line in truth.shortages()
     }
     return Run(daily, stops)
+
+
+def digest(value) -> str:
+    return hashlib.sha256(repr(value).encode()).hexdigest()
 
 
 def code_version() -> str:
@@ -192,8 +196,12 @@ def main() -> None:
     if args.reader == "model":
         model = openai_model()
         limit = float(os.environ.get("LINEAGEOPS_BUDGET_USD", "5"))
-        # Calls in flight are not yet counted, so hold back room for them.
-        budget = Budget(args.data / "spend.json", limit - WORKERS * 0.0015, MODEL)
+        budget = Budget(
+            args.data / "spend.sqlite3",
+            limit,
+            MODEL,
+            legacy_path=args.data / "spend.json",
+        )
         before = budget.spent
 
     folder = args.data / "replays"
@@ -263,6 +271,23 @@ def main() -> None:
         "lead_gain_by_scenario": gains,
         "claims": totals,
         "cost_usd": cost,
+        "run": {
+            "split": args.split,
+            "seeds": [args.first_seed, last],
+            "message_signal": args.message_signal,
+            "reader": args.reader,
+            "trials": trials,
+            "false_alert_target": FALSE_ALERT_RATE,
+            "step_days": STEP_DAYS,
+            "horizon_days": HORIZON_DAYS,
+            "model": MODEL,
+            "price_date": PRICE_VERSION,
+            "code_sha256": code_version(),
+            "records_sha256": digest([s.records for s in scenarios]),
+            "prompt_sha256": digest(SYSTEM),
+            "python": platform.python_version(),
+            "packages": {n: version(n) for n in ("langchain-openai", "pydantic")},
+        },
     }
     out.write_text(json.dumps(record, indent=1), encoding="utf-8")
 

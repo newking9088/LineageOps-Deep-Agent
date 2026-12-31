@@ -28,7 +28,7 @@ The command prints how many claims were correct, wrong, or rejected, and what th
 
 `LINEAGEOPS_BUDGET_USD` caps total spending, 5 by default. Before each call, the cap is compared with the most that call could cost. The total is kept in `data/spend.json` and is estimated from token counts and list prices. The provider's bill is the authority. Answers are saved in `data/extractions/`, so a repeated run does not pay twice.
 
-If LangSmith tracing is on, messages and answers are sent to the `lineageops` project.
+If LangSmith tracing is on, messages and answers are sent to the `lineageops` project. See [OpenTelemetry and LangSmith](opentelemetry.md).
 
 ## Results
 

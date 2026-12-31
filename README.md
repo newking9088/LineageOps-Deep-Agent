@@ -54,6 +54,7 @@ Use only public or made-up data.
 - [Arrival forecast](docs/forecast.md)
 - [Claims from supplier messages](docs/claims.md)
 - [Planning data against message reading](docs/comparison.md)
+- [OpenTelemetry and LangSmith](docs/opentelemetry.md)
 - [How results are judged](docs/evaluation.md)
 - [Contributing](CONTRIBUTING.md)
 - [How I run this repository](docs/how-i-work.md)
