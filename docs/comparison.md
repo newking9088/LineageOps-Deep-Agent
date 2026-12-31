@@ -15,6 +15,7 @@ The two approaches differ only in what messages change:
 | Claim | Effect |
 |---|---|
 | New date, or on schedule | Replaces the promised date until the planning system records a newer one |
+| Only a week is named | Keeps the planning system's date if it falls in that week. Otherwise the last day of the week is used |
 | Split delivery | Divides the open quantity between the two dates |
 | Possible delay | Only late outcomes from the history are considered |
 
@@ -24,7 +25,12 @@ An operation gets an alert when its risk reaches a threshold. Each approach gets
 
 The false-alert rate is 15%, with 20% and 25% also shown. It was first set at 5%. On 10 development scenarios neither approach could get below about 13%, because the planner treats stock held for inspection as unavailable until it is released. The rate was changed on that evidence, before the held-out comparison was run.
 
-Held-out scenarios use seeds 101 to 110. Message reading runs three times, each with its own saved answers.
+There are two held-out sets of 10 scenarios:
+
+- **Seeds 201 to 210** are the main result. They were added to check the week-date fix below, and were run once before the other fixes were made.
+- **Seeds 101 to 110** gave the results published first, which showed the week-date error. They are run again to show what the fixes changed.
+
+Message reading runs three times, each with its own saved answers.
 
 ## Run it
 
@@ -40,6 +46,8 @@ To read them with the model, which calls a paid API:
 uv run python -m lineageops.compare
 ```
 
+Both commands use seeds 101 to 110. Add `--first-seed 201` for the main set.
+
 `--message-signal 0` is the control: messages then reveal nothing before the planning system does.
 
 Model calls are not traced unless you add `--trace`, since one trace per message can use up a tracing quota. Finished replays are saved in `data/replays/`, so a stopped run carries on. `--jobs` sets how many replays run at once, 2 by default. Each one needs memory.
@@ -50,53 +58,68 @@ Model calls are not traced unless you add `--trace`, since one trace per message
 - Risk is a ranking score, not a calibrated probability.
 - Deliveries are assumed to slip together at each level, not independently.
 - Weekly decisions put lead time in steps of 7 days.
-- An overdue delivery can slip again from tomorrow by a whole past slip, which overstates its risk in both approaches.
-- A message that names only a week is replayed as that Monday, even when the planning system holds an exact date in the same week. See the control below.
+- The two approaches do not have exactly the same false-alert rate, because risk moves in steps. Compare lead times with that in mind.
+- The main set was not left untouched. See [What changed after the first results](#what-changed-after-the-first-results).
 
 ## Results
 
-10 held-out scenarios with 2,344 stopped operations, measured on December 30, 2026 with `gpt-6-luna`. Model figures are the mean of three readings, which differed by 0.3 points or days at most.
+Measured on December 31, 2026 with `gpt-6-luna`, on seeds 201 to 210, which have 2,727 stopped operations. Model figures are the mean of three readings. Lead times differed by at most 0.11 days between readings, and false-alert rates by at most 0.1 points.
 
 At the 15% target:
 
 | Measure | Planning data | Messages read by the model | Messages read from the answer key |
 |---|---|---|---|
-| Warning lead time, days | 23.5 | 32.4 | 32.6 |
-| Missed stops | 6.1% | 5.9% | 6.1% |
-| Top-priority accuracy | 77.0% | 80.0% | 80.0% |
-| False-alert rate | 12.9% | 14.2% | 14.1% |
+| Warning lead time, days | 24.6 | 33.9 | 34.1 |
+| Missed stops | 0.8% | 0.5% | 0.5% |
+| Top-priority accuracy | 79.7% | 83.0% | 83.0% |
+| False-alert rate | 12.1% | 13.8% | 13.9% |
 
-Reading messages gave about 9 more days of warning, between 5.7 and 11.0 days in every scenario. It did not find meaningfully more stops, and it raised more false alerts, so the two rates are close but not equal.
+Reading messages gave about 9 more days of warning, between 6.0 and 11.7 days in every scenario. It also raised more false alerts at this target. That does not explain the gain: at the 20% target, planning data raised more false alerts than this (18.0%) and still warned only 25.2 days ahead.
+
+Few stops are missed either way: 21 with planning data and 13 with messages.
 
 At the other targets:
 
 | Target | Approach | Lead days | Missed stops | False alerts | Top priority |
 |---|---|---|---|---|---|
-| 20% | Planning data | 24.4 | 2.3% | 19.3% | 78.9% |
-| 20% | Model | 33.4 | 4.1% | 18.6% | 80.6% |
-| 25% | Planning data | 24.4 | 2.3% | 19.3% | 78.9% |
-| 25% | Model | 34.6 | 2.1% | 21.4% | 81.9% |
+| 20% | Planning data | 25.2 | 0.6% | 18.0% | 79.7% |
+| 20% | Model | 35.0 | 0.4% | 17.4% | 83.0% |
+| 25% | Planning data | 26.4 | 0.5% | 23.4% | 79.7% |
+| 25% | Model | 35.8 | 0.3% | 20.4% | 83.0% |
 
 ### Control
 
-With `--message-signal 0`, messages reveal nothing before the planning system does. The model read them once.
+With `--message-signal 0`, messages reveal nothing before the planning system does. The model read them once. On both held-out sets, every measure at every target was the same with and without messages. The gain above therefore does not come from a leak.
 
-| Measure at 15% | Planning data | With messages |
-|---|---|---|
-| Warning lead time, days | 23.5 | 23.5 |
-| Missed stops | 6.1% | 6.4% |
-| Top-priority accuracy | 77.0% | 76.2% |
-| False-alert rate | 12.9% | 14.2% |
+### The first held-out set, run again
 
-No extra warning appears, so the gain above does not come from a leak. The messages do make the other measures slightly worse, which is a flaw. A message such as "the week of June 7" overrides the system's exact date with an earlier one. On two held-out scenarios, leaving out week-only claims made the certain alerts match planning data exactly. The results above include the flaw: it was found after the run and is not fixed.
+Seeds 101 to 110 have 2,344 stopped operations. At the 15% target:
+
+| Measure | Planning data | Messages read by the model | Messages read from the answer key |
+|---|---|---|---|
+| Warning lead time, days | 24.2 | 33.2 | 33.5 |
+| Missed stops | 0.6% | 0.4% | 0.4% |
+| Top-priority accuracy | 80.5% | 83.6% | 83.6% |
+| False-alert rate | 11.7% | 12.8% | 12.8% |
+
+The first published results on this set were 23.5 days with planning data and 32.4 with the model, with about 6% of stops missed by both. The gain in warning time was about 9 days then too.
+
+### What changed after the first results
+
+- A message naming only a week replaced an exact planning date in that week with an earlier one. The control on seeds 101 to 110 showed this.
+- Seeds 201 to 210 were then run from the answer key. Reading messages could not get its false-alert rate down to 15% at any threshold, so it gave no alerts at that target. Planning data warned 24.0 days ahead and missed 6.2% of stops.
+- A review of the code, not of that run, found errors in inspection holds, alternates, claim checks, and forecasts. Fixing them gave the results above.
+- The corrected claim check then rejected claims that were right, because it treated the full stop in "1 Jun." as part of the date. This was found by looking at rejected claims from seeds 201 to 210, so that set influenced this fix. Before the fix, 208 of 11,268 claims were rejected and the model's lead time was 33.4 days. After it, none were rejected and the lead time is 33.9 days.
 
 ### Claims and cost
 
-| Run | Readings | Wrong | Rejected by the text check |
+| Run | Messages read | Wrong | Rejected by the text check |
 |---|---|---|---|
-| Held-out, three trials | 10,413 | 136 (1.3%) | 0 |
-| Control, one trial | 3,384 | 61 (1.8%) | 0 |
+| Seeds 201 to 210, three trials | 11,268 | 126 (1.1%) | 0 |
+| Seeds 201 to 210, control | 3,618 | 71 (2.0%) | 0 |
+| Seeds 101 to 110, three trials | 10,413 | 136 (1.3%) | 0 |
+| Seeds 101 to 110, control | 3,384 | 61 (1.8%) | 0 |
 
-Reading the messages of 10 scenarios once cost about $0.36 by token count. Replaying one scenario took about one minute on a laptop, for either approach.
+Reading the messages of 10 scenarios once cost between $0.35 and $0.39 by token count. Replaying one scenario took between 15 and 43 seconds on a laptop.
 
 The other measures in [How results are judged](evaluation.md) do not apply yet, since neither approach recommends an action.

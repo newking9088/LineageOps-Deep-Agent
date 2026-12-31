@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Fixed
 
+- A message that names only a week no longer replaces an exact planning date in that week.
 - Inspection holds and releases apply to a quantity, not the whole order.
 - Alternates no longer include stock that is reserved, needed elsewhere, or of the wrong revision.
 - Claims are rejected when the message gives another year, one date for both parts of a split, or no separate quantity.
