@@ -3,13 +3,15 @@
 Run `python -m lineageops.agent "What should I chase first?"`, or open it in Studio
 with `langgraph dev`. Both call a paid API.
 
-The agent can look things up and nothing else. It has no tool that changes a record.
+The agent looks things up. It can also propose a recovery action, which is recorded
+only if a person approves it.
 """
 
 import argparse
 import asyncio
 import logging
 import os
+import uuid
 from datetime import date
 from functools import cache
 from pathlib import Path
@@ -24,16 +26,32 @@ from fastmcp import Client, FastMCP
 from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
 
 from lineageops import tracing
+from lineageops.approvals import Actions, action_tools
 from lineageops.budget import Budget
-from lineageops.desk import Reader
+from lineageops.desk import EngineeringDesk, Reader
 from lineageops.guard import AllowedTools, SpendingCap
 from lineageops.sign_in import SignInError, signed_in
 from mcp_servers.access import PEOPLE, made_up_claims
-from mcp_servers.common import SERVERS, chosen, open_desks, scenario, serve
+from mcp_servers.common import (
+    SERVERS,
+    chosen,
+    open_desk,
+    open_desks,
+    scenario,
+    serve,
+)
 
 log = logging.getLogger(__name__)
+
+
+class NothingWaiting(Exception):
+    """There is no paused run to return to."""
+
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
@@ -52,6 +70,7 @@ FILE_TOOLS = {
 # The tools each agent has. A test compares this with what the model is offered.
 # `task` hands work to a subagent. The servers cannot tell the agents apart, because
 # all of them sign in as one program. So these limits are the agent's own.
+# The `propose` tools are not on a server, because they pause the run for a person.
 TOOLS = {
     "planner": {
         "list_shortages",
@@ -59,6 +78,8 @@ TOOLS = {
         "order_status",
         "what_if_arrival",
         "task",
+        "propose_alternate",
+        "propose_expedite",
     },
     "supplier-evidence": {"order_status", "read_messages", "check_claim"},
     "engineering": {"operation_shortages", "find_alternates"},
@@ -76,7 +97,12 @@ Answer in four short parts: what may stop and when, what the supplier said, what
 planning system calculated, and what you recommend. Name order, part, and message IDs.
 Quote a supplier only with words that supplier-evidence reports as supported. Say what
 is unknown. You cannot order, reserve, or approve anything, so a recommendation is
-always for a person to decide."""
+always for a person to decide.
+
+Only when the user asks you to act, use propose_alternate or propose_expedite. A person
+then approves or rejects that one action. Say an action is recorded only if the tool
+returns `recorded`. If it was rejected or refused, say so and do not propose it again
+unless the user asks."""
 
 SUPPLIER = """You report what suppliers said about the orders you are given.
 
@@ -112,9 +138,16 @@ async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
 
 
 async def build(
-    servers: dict[str, FastMCP | Client], model: BaseChatModel, budget: Budget
+    servers: dict[str, FastMCP | Client],
+    recovery: list[BaseTool],
+    model: BaseChatModel,
+    budget: Budget,
+    checkpointer: BaseCheckpointSaver | None = None,
 ):
-    """Build the planner. Every agent gets only the tools named in `TOOLS`."""
+    """Build the planner. Every agent gets only the tools named in `TOOLS`.
+
+    `recovery` holds the actions that this person may propose.
+    """
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
         "openai",
@@ -123,7 +156,7 @@ async def build(
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
-    found = await connect(servers)
+    found = await connect(servers) | {tool.name: tool for tool in recovery}
     tools = {
         agent: [tool for name, tool in found.items() if name in allowed]
         for agent, allowed in TOOLS.items()
@@ -170,6 +203,7 @@ async def build(
             },
         ],
         name="lineageops",
+        checkpointer=checkpointer,
     )
     return graph.with_config({"recursion_limit": MAX_STEPS})
 
@@ -205,25 +239,69 @@ def _desks(seed: int, day: date) -> dict[str, Reader]:
     return open_desks(scenario(seed), day)
 
 
+@cache
+def _actions(seed: int, day: date) -> tuple[EngineeringDesk, Actions]:
+    # The records that decide an action, which are the ones that engineering reads.
+    desk = open_desk("engineering", scenario(seed), day)
+    return desk, Actions(Path("data/actions.sqlite3"))
+
+
+async def _recovery(claims: dict) -> list[BaseTool]:
+    # In a thread, since this reads and writes files.
+    desk, actions = await asyncio.to_thread(_actions, *chosen())
+    return action_tools(desk, actions, claims)
+
+
+async def _nobody() -> tuple[dict[str, FastMCP], dict]:
+    """The servers in this process, and the made-up person named in the settings."""
+    person = os.environ.get("LINEAGEOPS_PERSON") or "material-manager"
+    desks = await asyncio.to_thread(_desks, *chosen())
+    servers = in_process(desks, person)
+    log.warning("Nobody signed in. Running as the made-up %s.", person)
+    return servers, made_up_claims(person)
+
+
 async def make_graph():
     """Build the agent for Studio, on the invented scenario named in the settings."""
     if sign_in_mode() != "none":
         # Studio builds the agent often, and has no person to ask.
         raise SignInError("Studio works only with LINEAGEOPS_SIGN_IN=none.")
-    person = os.environ.get("LINEAGEOPS_PERSON") or "material-manager"
-    log.warning("Nobody signed in. Running as the made-up %s.", person)
-    # In a thread, since this reads and writes files.
-    desks = await asyncio.to_thread(_desks, *chosen())
-    return await build(in_process(desks, person), *await asyncio.to_thread(_model))
+    servers, claims = await _nobody()
+    recovery = await _recovery(claims)
+    return await build(servers, recovery, *await asyncio.to_thread(_model))
 
 
-async def ask(question: str, person: str | None = None) -> str:
-    if sign_in_mode() == "local":
-        servers = await signed_in(person)
-        agent = await build(servers, *await asyncio.to_thread(_model))
-    else:
-        agent = await make_graph()
-    result = await agent.ainvoke({"messages": [("user", question)]})
+def ask_person(request: dict) -> dict:
+    """Show one proposed action in the terminal. Only a clear yes approves it."""
+    [action] = request["action_requests"]
+    print(f"\nApproval needed\n\n{action['description']}\n")
+    if input("Approve? [y/N] ").strip().lower() in ("y", "yes"):
+        return {"decisions": [{"type": "approve"}]}
+    message = input("Reason for rejecting it (optional): ").strip()
+    return {"decisions": [{"type": "reject", "message": message}]}
+
+
+async def ask(question: str | None, thread: str, person: str | None = None) -> str:
+    """Answer a question, or carry on with a thread that waits for a decision."""
+    local = sign_in_mode() == "local"
+    servers, claims = await (signed_in(person) if local else _nobody())
+    recovery = await _recovery(claims)
+    parts = await asyncio.to_thread(_model)
+    # On disk, so that a waiting approval outlives this process.
+    async with AsyncSqliteSaver.from_conn_string("data/threads.sqlite3") as threads:
+        agent = await build(servers, recovery, *parts, checkpointer=threads)
+        # The person is part of the name, so nobody returns to another's thread.
+        own = f"{claims['oid']}:{thread}"
+        settings = {"configurable": {"thread_id": own}}
+        if not question and not (await agent.aget_state(settings)).next:
+            raise NothingWaiting(f"You have nothing waiting in thread {thread}.")
+        asked = {"messages": [("user", question)]} if question else None
+        result = await agent.ainvoke(asked, settings)
+        while waiting := result.get("__interrupt__"):
+            answers = {}
+            for pause in waiting:
+                answers[pause.id] = await asyncio.to_thread(ask_person, pause.value)
+            result = await agent.ainvoke(Command(resume=answers), settings)
     return result["messages"][-1].text
 
 
@@ -233,7 +311,9 @@ def main() -> None:
     load_dotenv()
     os.environ["LANGSMITH_PROJECT"] = "lineageops"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("question")
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("question", nargs="?")
+    what.add_argument("--resume", metavar="THREAD", help="return to a waiting approval")
     parser.add_argument(
         "--as",
         dest="person",
@@ -243,10 +323,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.person and sign_in_mode() == "none":
         parser.error("--as needs LINEAGEOPS_SIGN_IN=local")
+    thread = args.resume or uuid.uuid4().hex
     try:
-        print(asyncio.run(ask(args.question, args.person)))
-    except SignInError as error:
+        print(asyncio.run(ask(args.question, thread, args.person)))
+    except (SignInError, NothingWaiting) as error:
         raise SystemExit(str(error)) from None
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit(f"\nNothing was decided. To return, use --resume {thread}")
 
 
 if __name__ == "__main__":

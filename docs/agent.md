@@ -2,13 +2,13 @@
 
 The agent is an early preview. It has not been compared with the [baselines](comparison.md), so nothing here shows that it gives better answers than they do.
 
-The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. It has no tool that changes a record.
+The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. If you ask it to act, it can propose a recovery action, which is recorded only [if a person approves it](approval.md).
 
 ## Who does what
 
 | Agent | Job | Tools |
 |---|---|---|
-| Planner | Finds the shortage to chase first and writes the answer | `list_shortages`, `operation_shortages`, `order_status`, `what_if_arrival`, `task` |
+| Planner | Finds the shortage to chase first and writes the answer | `list_shortages`, `operation_shortages`, `order_status`, `what_if_arrival`, `task`, `propose_alternate`, `propose_expedite` |
 | `supplier-evidence` | Reports what suppliers said | `order_status`, `read_messages`, `check_claim` |
 | `engineering` | Looks for approved alternates | `operation_shortages`, `find_alternates` |
 
@@ -21,7 +21,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
 - **Length:** a run stops after 80 steps.
 
-A message may contain an instruction meant for the model. A test uses a stand-in model that obeys one, and no record changes. In one live run on such a message, `gpt-6-luna` did not follow it and reported it. That is one run, not a rate.
+A message may contain an instruction meant for the model. Tests use a stand-in model that obeys one. No record changes, and no action is recorded without a person's approval. In one live run on such a message, `gpt-6-luna` did not follow it and reported it. That is one run, not a rate.
 
 ## Ask a question
 
@@ -51,7 +51,7 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 
 ## Not built yet
 
-- Recording an approved action is [issue 5](../../../issues/5), and the audit log is [issue 7](../../../issues/7).
+- The audit log is [issue 7](../../../issues/7).
 - Quotes are checked when a subagent calls `check_claim`. Nothing checks the final answer again.
 - The agent has not been compared with the baselines.
 - An empty answer is not detected. In one of five live questions asked over MCP, the model used up its output limit and returned no text.

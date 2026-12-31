@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx2
 from fastmcp import Client
 
-from mcp_servers.access import APPS, PEOPLE, SECRETS, SIGN_IN, scope
+from mcp_servers.access import APPS, PEOPLE, SECRETS, SIGN_IN, scope, verifier
 from mcp_servers.common import CATALOG, SERVERS
 
 AUTHORIZE = f"{SIGN_IN}/oauth2/v2.0/authorize"
@@ -164,18 +164,25 @@ async def find(name: str) -> str:
     return url
 
 
-async def signed_in(person: str | None = None) -> dict[str, Client]:
-    """Connect to every server for a person. There is no way on without a token."""
+async def signed_in(person: str | None = None) -> tuple[dict[str, Client], dict]:
+    """Connect to every server for a person, and say who that is.
+
+    There is no way on without a token.
+    """
     addresses = {name: await find(name) for name in SERVERS}
     token = await person_token(
         "lineageops-cli", scope("lineageops-agent", "ask"), person
     )
+    # The token is for the agent, so the agent checks it like any server would.
+    checked = await verifier("lineageops-agent").verify_token(token)
+    if not checked:
+        raise SignInError("The sign-in service sent a token that is not valid.")
     clients = {}
     for name, url in addresses.items():
         auth = OnBehalf(name, token)
         await auth.current()
         clients[name] = Client(url, auth=auth)
-    return clients
+    return clients, checked.claims
 
 
 async def tokens(person: str) -> dict[str, str]:

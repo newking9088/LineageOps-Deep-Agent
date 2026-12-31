@@ -46,12 +46,15 @@
       "what_if_arrival",
       "find_alternates",
       "read_messages",
-      "check_claim"
+      "check_claim",
+      "propose_alternate",
+      "propose_expedite"
     ],
     "Buyer": [
       "list_shortages",
       "operation_shortages",
-      "order_status"
+      "order_status",
+      "propose_expedite"
     ]
   },
   "program_roles": {

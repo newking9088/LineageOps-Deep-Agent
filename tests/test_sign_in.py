@@ -349,7 +349,7 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_agent_gets_the_same_tools_as_in_process(self):
         for person in PEOPLE:
             with self.subTest(person):
-                remote = await agent.connect(await sign_in.signed_in(person))
+                remote = await agent.connect((await sign_in.signed_in(person))[0])
                 claims = access.made_up_claims(person)
                 expected = {
                     tool
@@ -363,10 +363,12 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_buyer_cannot_read_messages_through_the_agent(self):
         order = {"order_id": "PO-00001"}
-        manager = await sign_in.signed_in("material-manager")
+        manager, _ = await sign_in.signed_in("material-manager")
         async with manager["messages"] as client:
             await client.call_tool("read_messages", order)
-        buyer = await sign_in.signed_in("buyer")
+        buyer, claims = await sign_in.signed_in("buyer")
+        self.assertEqual(claims["oid"], PEOPLE["buyer"]["oid"])
+        self.assertIn("iss", claims)
         async with buyer["messages"] as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", order)
@@ -449,7 +451,7 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(sign_in.SignInError):
                 await sign_in.signed_in("buyer")
         with self.subTest("server"):
-            found = await sign_in.signed_in("buyer")
+            found, _ = await sign_in.signed_in("buyer")
             found["messages"] = Client(f"{nowhere}/mcp", auth="x")
             with self.assertRaises(Exception):
                 await agent.connect(found)
@@ -489,7 +491,7 @@ class ModeTests(unittest.IsolatedAsyncioTestCase):
         in_process = patch.object(agent, "in_process", side_effect=AssertionError)
         with patch.dict(os.environ, settings), down, in_process:
             with self.assertRaises(sign_in.SignInError):
-                await agent.ask("Hello", "buyer")
+                await agent.ask("Hello", "one", "buyer")
             with self.assertRaises(sign_in.SignInError):
                 await agent.make_graph()
 

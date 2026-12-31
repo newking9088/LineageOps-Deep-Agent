@@ -13,7 +13,7 @@ Each folder here is one server that stands in for a business system with its own
 | `<server>/server.json` | What the server is and where to reach it, in the [MCP registry format](https://modelcontextprotocol.io/registry/about) |
 | `<server>/server.py` | Its tools |
 | `directory.toml` | The made-up people and programs, and the tools that each server has |
-| `access.json` | Which program and which role may use which tool |
+| `access.json` | Which program and which role may use which tool, and which role may approve an action |
 | `access.py` | The permission rule and the token check |
 | `issuer.py` | The local sign-in service |
 | `database.py` | Which tables and columns each server may read |

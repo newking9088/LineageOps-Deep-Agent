@@ -4,6 +4,7 @@ A reader gets only the rows its system may see, and keeps those known by that da
 Nothing here changes a record or reads the answer key.
 """
 
+import hashlib
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
@@ -52,6 +53,9 @@ class MessageRef:
 class Reader:
     """`rows` holds a list of rows for each table, named as in `Records`."""
 
+    name = ""
+    """Which set of records this is."""
+
     def __init__(self, rows: dict[str, list], day: date):
         self.day = day
         self.records = Records(**rows).as_of(day)
@@ -64,6 +68,16 @@ class Reader:
     @cached_property
     def supply(self) -> list[Supply]:
         return planned_supply(self.records, self.day)
+
+    @cached_property
+    def version(self) -> str:
+        """Changes when the day, or any record this reader has, changes."""
+        seen = repr((self.day, self.records))
+        return hashlib.sha256(seen.encode()).hexdigest()
+
+    @cached_property
+    def upcoming_shortages(self) -> list[Line]:
+        return self.plan.shortages(self.day + timedelta(days=1))
 
     def _order(self, order_id: str):
         if order_id not in self.orders:
@@ -81,11 +95,7 @@ class PlanningDesk(Reader):
 
     def shortages(self, days_ahead: int = 60, limit: int = 10) -> dict:
         last = self.day + timedelta(days=days_ahead)
-        found = [
-            x
-            for x in self.plan.shortages(self.day + timedelta(days=1))
-            if x.need_date <= last
-        ]
+        found = [x for x in self.upcoming_shortages if x.need_date <= last]
         shown = found[: max(1, min(limit, 20))]
         return {
             "today": self.day.isoformat(),

@@ -64,6 +64,16 @@ def may_use(tool: str, claims: dict) -> bool:
     )
 
 
+def may_act(action: str, claims: dict) -> bool:
+    """Whether a person may propose and approve an action in the agent.
+
+    Only the person's role counts, since no server is called. A program never may.
+    """
+    return "scp" in claims and any(
+        action in ACCESS["user_roles"].get(role, ()) for role in claims.get("roles", ())
+    )
+
+
 def made_up_claims(person: str, program: str = "lineageops-agent") -> dict:
     """What a token would say, for a run in one process where nobody signs in."""
     return {

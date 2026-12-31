@@ -14,7 +14,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from lineageops.generate import generate
-from mcp_servers.access import ACCESS, APPS, PEOPLE, made_up_claims, may_use
+from mcp_servers.access import ACCESS, APPS, PEOPLE, made_up_claims, may_act, may_use
 from mcp_servers.common import SERVERS, open_desks, serve
 from mcp_servers.database import create
 
@@ -54,7 +54,21 @@ def usable(claims: dict) -> set[str]:
     return {tool for tool in EVERY if may_use(tool, claims)}
 
 
+ACTIONS = {"propose_alternate", "propose_expedite"}
+
+
 class RuleTests(unittest.TestCase):
+    def test_actions_need_a_person_with_the_role(self):
+        def may(claims):
+            return {action for action in ACTIONS if may_act(action, claims)}
+
+        self.assertEqual(may(MANAGER), ACTIONS)
+        self.assertEqual(may(BUYER), {"propose_expedite"})
+        for claims in (REPORT, {**REPORT, "roles": ["MaterialManager"]}, {}):
+            self.assertEqual(may(claims), set())
+        # They are the agent's own, so no server offers them.
+        self.assertFalse(usable(MANAGER) & ACTIONS)
+
     def test_a_person_can_use_what_their_role_allows(self):
         self.assertEqual(usable(MANAGER), EVERY)
         self.assertEqual(
@@ -97,7 +111,7 @@ class RuleTests(unittest.TestCase):
         granted = [*ACCESS["user_roles"].values(), *ACCESS["program_roles"].values()]
         for program in ACCESS["programs"].values():
             granted += program.values()
-        self.assertEqual(set().union(*granted), EVERY | {"ask"})
+        self.assertEqual(set().union(*granted), EVERY | {"ask", *ACTIONS})
         for person in PEOPLE.values():
             self.assertLessEqual(set(person["roles"]), set(ACCESS["user_roles"]))
         for app in APPS.values():

@@ -43,7 +43,9 @@ def chosen() -> tuple[int, date]:
 def open_desk(name: str, path: Path, day: date) -> Reader:
     """Give one server its own data and nothing else."""
     reader = import_module(f"mcp_servers.{name}.server").READER
-    return reader(database.read(path, name), day)
+    desk = reader(database.read(path, name), day)
+    desk.name = path.stem
+    return desk
 
 
 def open_desks(path: Path, day: date) -> dict[str, Reader]:

@@ -17,6 +17,7 @@ dependencies = [
     "deepagents>=0.7.58",
     "langchain-openai>=1.4",
     "langchain[mcp]>=1.7.1",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     "langsmith>=0.10.15",
     "pydantic>=2",
     "python-dotenv>=1",

@@ -2,7 +2,7 @@
 
 An early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it.
 
-The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), [claim extraction](docs/claims.md), a [comparison with and without messages](docs/comparison.md), the [MCP servers](docs/servers.md) that hold the data, and an early preview of an [agent that recommends but cannot act](docs/agent.md) are built. The [open issues](../../issues) list the rest of the plan.
+The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), [claim extraction](docs/claims.md), a [comparison with and without messages](docs/comparison.md), the [MCP servers](docs/servers.md) that hold the data, and an early preview of an [agent](docs/agent.md) that acts only with [a person's approval](docs/approval.md) are built. The [open issues](../../issues) list the rest of the plan.
 
 ## The problem
 
@@ -56,6 +56,7 @@ Use only public or made-up data.
 - [Planning data against message reading](docs/comparison.md)
 - [OpenTelemetry and LangSmith](docs/opentelemetry.md)
 - [The agent, and how to open it in Studio](docs/agent.md)
+- [Approving a recovery action](docs/approval.md)
 - [MCP servers, permissions, and sign-in](docs/servers.md)
 - [From a laptop to a large manufacturer](docs/architecture.md)
 - [How results are judged](docs/evaluation.md)

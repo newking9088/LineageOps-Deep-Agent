@@ -42,7 +42,7 @@ flowchart LR
 | Limit what a server can read | SQLite permissions for each server | A database account for each server |
 | Run the servers | One command | Containers, run by the team that owns each system |
 | Hold the data | An invented scenario | The planning, engineering, and supplier systems |
-| Approve and record actions | Not built ([issue 5](../../../issues/5), [issue 7](../../../issues/7)) | A company database and security monitoring |
+| Approve and record actions | [A local file](approval.md). The audit log is [issue 7](../../../issues/7) | A company database and security monitoring |
 
 To move, a company would replace the sign-in address and keys, the directory, the catalog address, and the class that each server reads data with. The permission rule and the tools could stay.
 

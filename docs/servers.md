@@ -135,6 +135,7 @@ Each server also publishes where to sign in and which scopes it has, as the MCP 
 - The programs' secrets are plain text files in `data/sign-in/`. A company would keep them in a secret store.
 - With `none`, the rules apply but nobody has proved who they are.
 - SQLite has no accounts, so our own code sets each server's permissions. That shows the design and catches mistakes. It does not stop someone who controls the computer.
+- [Recovery actions](approval.md) are not on a server. The agent records them itself.
 - The server log names the caller but not each tool call. The audit log is [issue 7](../../../issues/7).
 - LangChain's MCP support is in beta, so an update may need changes here.
 
