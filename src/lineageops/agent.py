@@ -30,7 +30,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
-from lineageops import tracing
+from lineageops import recorded, tracing
 from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, AuditTrail, Trail
 from lineageops.budget import Budget
@@ -90,7 +90,8 @@ PLANNER = """You help a material manager decide which late part to chase first.
 
 1. List the shortages. Overdue ones block their operations now, so they come first.
    Otherwise the earliest one needed is normally the first concern. An overdue order
-   has no date anyone promised, so name it and say its arrival is only assumed.
+   has no date anyone promised, so name it and say its arrival is only assumed. A
+   line or order marked as approved already has an action, so do not propose it again.
 2. Look at the operation and the orders behind it.
 3. Ask supplier-evidence what the supplier has said about those orders.
 4. If a message gives a date the planning system does not show, use what_if_arrival.
@@ -244,7 +245,7 @@ def _model() -> tuple[BaseChatModel, Budget]:
 
 @cache
 def _desks(seed: int, day: date) -> dict[str, Reader]:
-    return open_desks(scenario(seed), day)
+    return open_desks(scenario(seed), day, recorded.PATH)
 
 
 @cache
@@ -260,7 +261,7 @@ def _trail(claims: dict) -> Trail:
 def _actions(seed: int, day: date) -> tuple[EngineeringDesk, Actions]:
     # The records that decide an action, which are the ones that engineering reads.
     desk = open_desk("engineering", scenario(seed), day)
-    return desk, Actions(Path("data/actions.sqlite3"), _log())
+    return desk, Actions(recorded.PATH, _log())
 
 
 async def _recovery(claims: dict) -> list[BaseTool]:

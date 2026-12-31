@@ -44,16 +44,17 @@ def chosen() -> tuple[int, date]:
     )
 
 
-def open_desk(name: str, path: Path, day: date) -> Reader:
+def open_desk(name: str, path: Path, day: date, actions: Path | None = None) -> Reader:
     """Give one server its own data and nothing else."""
     reader = import_module(f"mcp_servers.{name}.server").READER
     desk = reader(database.read(path, name), day)
     desk.name = path.stem
+    desk.actions_path = actions
     return desk
 
 
-def open_desks(path: Path, day: date) -> dict[str, Reader]:
-    return {name: open_desk(name, path, day) for name in SERVERS}
+def open_desks(path: Path, day: date, actions: Path | None = None) -> dict[str, Reader]:
+    return {name: open_desk(name, path, day, actions) for name in SERVERS}
 
 
 def address(name: str) -> tuple[str, int]:
@@ -88,6 +89,7 @@ class LogCalls(Middleware):
             scenario=self.desk.name,
             # With the inputs, this is enough to work the result out again.
             data_version=self.desk.version,
+            actions_digest=digest(self.desk.actions()),
             result_digest=digest(result) if result is not None else "",
         )
 

@@ -5,3 +5,4 @@ One record for each decision, in a short form of [MADR](https://github.com/adr/m
 - [0001: Warn of line stops instead of predicting engine life](0001-line-stop-warning.md)
 - [0002: Share the data through MCP servers with their own access checks](0002-shared-mcp-servers.md)
 - [0003: Keep planning an overdue order for tomorrow, and flag it](0003-overdue-orders.md)
+- [0004: Let the planning and engineering servers read approved actions](0004-recorded-actions.md)

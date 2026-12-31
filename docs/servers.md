@@ -42,6 +42,8 @@ One SQLite file stands in for the company's systems. Each server opens it with i
 | `engineering` | Approved alternates, and the planning tables that show what stock is spare | Messages, past deliveries |
 | `messages` | Messages and orders | Stock, the build plan, approved alternates |
 
+The planning and engineering servers also read the [approved actions](approval.md), without who approved them. Planning shows only that an alternate was approved, not which one.
+
 A mistake in a planning tool therefore cannot show message text. The file is also opened read-only, so no server can write.
 
 The file is written to `data/company/` the first time a scenario is used. The answer key is never in it.

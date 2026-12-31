@@ -6,6 +6,7 @@ import asyncio
 import uvicorn
 from dotenv import load_dotenv
 
+from lineageops import recorded
 from lineageops.audit import PATH, Audit
 from mcp_servers import catalog
 from mcp_servers.access import ISSUER_HOST, ISSUER_PORT, SECRETS, sign_in_check
@@ -29,7 +30,8 @@ async def run(names: list[str], issuer: Issuer) -> None:
     for name in names:
         host, port = address(name)
         auth = sign_in_check(name, f"http://{host}:{port}")
-        server = serve(name, open_desk(name, path, day), log, auth=auth)
+        desk = open_desk(name, path, day, recorded.PATH)
+        server = serve(name, desk, log, auth=auth)
         running.append(server.run_http_async(host=host, port=port, show_banner=False))
     await asyncio.gather(*running)
 

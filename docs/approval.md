@@ -67,4 +67,4 @@ In LangSmith Studio, the run pauses in the same way. To resume it, send `{"decis
 - The agent and the servers must use the same `LINEAGEOPS_SEED` and `LINEAGEOPS_DAY`. Nothing checks this.
 - You cannot edit a proposal. Reject it and ask for a different one.
 - A recorded action cannot be undone from here.
-- The agent does not look up which actions are already recorded. It finds out when it proposes the same one again.
+- The planning and engineering tools mark recorded actions and subtract committed alternate stock. The planned shortages themselves do not change. See [decision record 0004](decisions/0004-recorded-actions.md).

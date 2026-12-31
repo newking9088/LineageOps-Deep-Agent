@@ -18,6 +18,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
+- Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.
 
 ## [0.1.0] - 2026-12-31
 

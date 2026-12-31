@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import copy
 import io
 import json
 import os
@@ -85,6 +86,53 @@ class OverdueTests(Case):
             WHO,
         )
         self.assertEqual(saved["state"], "waiting")
+
+
+class RecordedActionTests(Case):
+    def desks(self) -> dict:
+        """Copies of the shared desks that read this test's recorded actions."""
+        desks = {name: copy.copy(desk) for name, desk in COMPANY.items()}
+        for desk in desks.values():
+            desk.actions_path = self.folder / "actions.sqlite3"
+        return desks
+
+    def approve(self, kind: str, target: dict) -> None:
+        request = {"kind": kind, "target": target}
+        self.actions.propose(DESK, kind, request, "It is short.", WHO)
+        self.assertEqual(
+            self.actions.decide(DESK, kind, True, WHO)["state"], "recorded"
+        )
+
+    def spare(self, desk, unit: int) -> list:
+        target = alternate(unit)
+        found = desk.alternates(unit, target["operation_id"], target["part_number"])
+        return [
+            x["spare_quantity"]
+            for x in found["approved_for_this_unit"]
+            if x["part_number"] == target["alternate_number"]
+        ]
+
+    def test_committed_stock_is_no_longer_offered_as_spare(self):
+        desks = self.desks()
+        self.assertEqual(self.spare(desks["engineering"], 10), [3])
+        self.approve("use_alternate", alternate(9))
+        self.assertEqual(self.spare(desks["engineering"], 10), [])
+        covered = desks["engineering"].alternates(9, "OP-turbine-3", "LO-1195")
+        self.assertTrue(covered["alternate_approved"])
+
+    def test_planning_marks_covered_lines_without_naming_the_alternate(self):
+        self.approve("use_alternate", alternate(9))
+        found = self.desks()["planning"].operation(9, "OP-turbine-3")
+        line = next(x for x in found["short_lines"] if x["part_number"] == "LO-1195")
+        self.assertTrue(line["alternate_approved"])
+        self.assertNotIn("LO-1308", json.dumps(found))
+
+    def test_an_approved_expedite_is_marked(self):
+        order_id = next(o for x in DESK.upcoming_shortages for o in x.order_ids)
+        planning = self.desks()["planning"]
+        self.assertFalse(planning.order_status(order_id)["expedite_approved"])
+        self.approve("expedite_order", {"order_id": order_id})
+        self.assertTrue(planning.order_status(order_id)["expedite_approved"])
 
 
 class RecordTests(Case):

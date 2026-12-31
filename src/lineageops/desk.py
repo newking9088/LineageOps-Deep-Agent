@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
+from pathlib import Path
 
 from lineageops.claims import Reading, Unsupported, accept
 from lineageops.domain import Commitment, Records
@@ -22,6 +23,20 @@ from lineageops.planning import (
     plan,
     planned_supply,
 )
+from lineageops.recorded import recorded_actions
+
+
+def _covered(done: list[dict]) -> set[tuple]:
+    """Short lines for which an alternate is already approved."""
+    return {
+        (a["unit"], a["operation_id"], a["part_number"], a["revision"])
+        for a in done
+        if a["kind"] == "use_alternate"
+    }
+
+
+def _expedited(done: list[dict]) -> set[str]:
+    return {a["order_id"] for a in done if a["kind"] == "expedite_order"}
 
 
 class NotFound(ValueError):
@@ -58,6 +73,8 @@ class Reader:
     """Which set of records this is."""
     also_seen: list = []
     """Rows that `records` does not hold, so that `version` covers them too."""
+    actions_path: Path | None = None
+    """Where approved actions are recorded. With none, nothing counts as approved."""
 
     def __init__(self, rows: dict[str, list], day: date):
         self.day = day
@@ -96,6 +113,10 @@ class Reader:
         """Every shortage that still matters, earliest need first."""
         return self.overdue_shortages + self.upcoming_shortages
 
+    def actions(self) -> list[dict]:
+        """Approved actions, read each time, since they change while this runs."""
+        return recorded_actions(self.actions_path, self.name)
+
     def _order(self, order_id: str):
         if order_id not in self.orders:
             raise NotFound(f"no order {order_id!r}")
@@ -125,10 +146,22 @@ class PlanningDesk(Reader):
             if received[o.order_id] < o.quantity and due <= self.day
         }
 
-    def _flagged(self, line: Line) -> dict:
-        """A line, naming any order it waits for that is overdue."""
-        late = [o for o in line.order_ids if o in self.overdue_orders]
-        return _line(line) | ({"overdue_order_ids": late} if late else {})
+    def _flagged(self, lines: list[Line]) -> list[dict]:
+        """Lines, each with what is overdue or already approved."""
+        done = self.actions()
+        covered, expedited = _covered(done), _expedited(done)
+        found = []
+        for line in lines:
+            shown = _line(line)
+            if late := [o for o in line.order_ids if o in self.overdue_orders]:
+                shown["overdue_order_ids"] = late
+            # Not which alternate: a person who reads this may not see alternates.
+            if line.key in covered:
+                shown["alternate_approved"] = True
+            if asked := sorted(set(line.order_ids) & expedited):
+                shown["expedite_approved_order_ids"] = asked
+            found.append(shown)
+        return found
 
     def _relying(self, order_id: str) -> list[Line]:
         """Lines not yet due that are on time only if an overdue order arrives."""
@@ -153,11 +186,11 @@ class PlanningDesk(Reader):
             "today": self.day.isoformat(),
             # Blocked already, so `days_ahead` does not apply to these.
             "overdue_total": len(overdue),
-            "overdue": [self._flagged(x) for x in overdue[:most]],
+            "overdue": self._flagged(overdue[:most]),
             "overdue_orders_total": len(self.overdue_orders),
             "overdue_orders": self._late_orders(most),
             "total": len(found),
-            "shown": [self._flagged(x) for x in found[:most]],
+            "shown": self._flagged(found[:most]),
         }
 
     def _late_orders(self, most: int) -> list[dict]:
@@ -188,15 +221,17 @@ class PlanningDesk(Reader):
             raise NotFound(f"no operation {operation_id!r} on unit {unit}")
         return {
             "lines": len(lines),
-            "short_lines": [self._flagged(x) for x in lines if x.short],
+            "short_lines": self._flagged([x for x in lines if x.short]),
             # Not short only because an overdue order is assumed to arrive.
-            "relying_on_overdue": [
-                self._flagged(x)
-                for x in lines
-                if not x.short
-                and x.need_date > self.day
-                and set(x.order_ids) & set(self.overdue_orders)
-            ],
+            "relying_on_overdue": self._flagged(
+                [
+                    x
+                    for x in lines
+                    if not x.short
+                    and x.need_date > self.day
+                    and set(x.order_ids) & set(self.overdue_orders)
+                ]
+            ),
         }
 
     def order_status(self, order_id: str) -> dict:
@@ -226,6 +261,7 @@ class PlanningDesk(Reader):
             ],
             "held_quantity": held,
             "overdue": order_id in self.overdue_orders,
+            "expedite_approved": order_id in _expedited(self.actions()),
             "message_ids": [m.message_id for m in rows(self.messages)],
         }
         if received < order.quantity:
@@ -271,9 +307,9 @@ class PlanningDesk(Reader):
             "order_id": order_id,
             "assumed_arrival": arrival.isoformat(),
             "newly_short_total": len(newly),
-            "newly_short": [self._flagged(x) for x in newly[:10]],
+            "newly_short": self._flagged(newly[:10]),
             "no_longer_short_total": len(cleared),
-            "no_longer_short": [self._flagged(x) for x in cleared[:10]],
+            "no_longer_short": self._flagged(cleared[:10]),
         }
 
 
@@ -292,16 +328,28 @@ class EngineeringDesk(Reader):
         )
         if line is None:
             raise NotFound(f"unit {unit} does not use {part_number!r} there")
+        done = self.actions()
+        used: Counter = Counter()
+        for action in done:
+            if action["kind"] == "use_alternate":
+                part = action["alternate_number"], action["alternate_revision"]
+                used[part] += action["quantity"]
+        covered = line.key in _covered(done)
+        offered = []
+        for x in [] if covered else alternate_options(self.records, line):
+            spare = x.available_quantity - used[x.part_number, x.revision]
+            if spare >= line.short_quantity:
+                offered.append(
+                    {
+                        "part_number": x.part_number,
+                        "revision": x.revision,
+                        "spare_quantity": spare,
+                    }
+                )
         return {
             "short_quantity": line.short_quantity,
-            "approved_for_this_unit": [
-                {
-                    "part_number": x.part_number,
-                    "revision": x.revision,
-                    "spare_quantity": x.available_quantity,
-                }
-                for x in alternate_options(self.records, line)
-            ],
+            "alternate_approved": covered,
+            "approved_for_this_unit": offered,
             "note": "Using one needs a person's approval. Nothing is reserved.",
         }
 

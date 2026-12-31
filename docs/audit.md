@@ -30,7 +30,7 @@ A tool call by the agent appears twice, once from each side. The server's event 
 
 - **No event, no result.** If an event cannot be written, a server keeps back its result, the agent stops, and an approval records nothing.
 - **Events are final.** The database refuses to change or delete one.
-- **Results are not copied.** An event holds a digest of the result, a fingerprint that shows whether two results are equal. A server's event also names the scenario and the version of the records, so the result can be worked out again. Supplier messages stay in their own server.
+- **Results are not copied.** An event holds a digest of the result, a fingerprint that shows whether two results are equal. A server's event also names the scenario, the version of the records, and a digest of the approved actions, so a change in any of them is visible. Supplier messages stay in their own server.
 
 ## Limits
 
