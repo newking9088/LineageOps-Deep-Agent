@@ -4,6 +4,10 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks which tools a caller may use.
+
 ## [0.1.0] - 2026-12-31
 
 The first release. On invented data, reading supplier messages gave about 9 more days of warning than planning data alone, at a 15% false-alert target. The method, the limits, and the errors found along the way are in `docs/comparison.md`.

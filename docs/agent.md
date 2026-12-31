@@ -16,7 +16,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 
 ## Limits enforced in code
 
-- **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused.
+- **Tools:** Deep Agents adds file tools and a general-purpose subagent by default. The subagent is turned off. Each agent is offered only the tools above, and a call to any other tool is refused. The [MCP servers](servers.md) that hold the tools check each call again.
 - **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
 - **Length:** a run stops after 80 steps.
@@ -49,7 +49,7 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 
 ## Not built yet
 
-- Tools run in the same process. [Issue 17](../../../issues/17) moves them to MCP servers.
 - Recording an approved action is [issue 5](../../../issues/5), and the audit log is [issue 7](../../../issues/7).
 - Quotes are checked when a subagent calls `check_claim`. Nothing checks the final answer again.
 - The agent has not been compared with the baselines.
+- An empty answer is not detected. In one of five live questions asked over MCP, the model used up its output limit and returned no text.

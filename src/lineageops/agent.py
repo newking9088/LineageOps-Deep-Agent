@@ -7,12 +7,11 @@ The agent can look things up and nothing else. It has no tool that changes a rec
 """
 
 import argparse
+import asyncio
 import os
-from collections.abc import Callable
 from datetime import date
 from functools import cache
 from pathlib import Path
-from typing import Literal
 
 from deepagents import (
     GeneralPurposeSubagentProfile,
@@ -20,15 +19,15 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
+from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool
 
 from lineageops import tracing
 from lineageops.budget import Budget
-from lineageops.claims import Kind, Reading
-from lineageops.desk import Desk, NotFound
-from lineageops.generate import generate
+from lineageops.desk import Desk, chosen, open_desk
 from lineageops.guard import AllowedTools, SpendingCap
+from lineageops.servers import GRANTS, SERVERS, serve
 
 MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
@@ -45,17 +44,8 @@ FILE_TOOLS = {
 }
 
 # The tools each agent has. A test compares this with what the model is offered.
-TOOLS = {
-    "planner": {
-        "list_shortages",
-        "operation_shortages",
-        "order_status",
-        "what_if_arrival",
-        "task",
-    },
-    "supplier-evidence": {"order_status", "read_messages", "check_claim"},
-    "engineering": {"operation_shortages", "find_alternates"},
-}
+# `task` hands work to a subagent. The servers check the others again on each call.
+TOOLS = {**GRANTS, "planner": GRANTS["planner"] | {"task"}}
 
 PLANNER = """You help a material manager decide which late part to chase first.
 
@@ -87,85 +77,16 @@ alternates with their revision and spare stock. If there are none, say so. Never
 suggest a part that the tool does not list."""
 
 
-def desk_tools(desk: Desk) -> dict[str, BaseTool]:
-    def answer(look_up: Callable[[], dict]) -> dict:
-        # The model can correct a wrong ID, so it gets the reason, not a crash.
-        try:
-            return look_up()
-        except NotFound as error:
-            return {"error": str(error)}
-
-    @tool
-    def list_shortages(days_ahead: int = 60, limit: int = 10) -> dict:
-        """List parts that will be short, earliest need first, with today's date."""
-        return answer(lambda: desk.shortages(days_ahead, limit))
-
-    @tool
-    def operation_shortages(unit: int, operation_id: str) -> dict:
-        """Show every short part for one operation on one unit, and the orders."""
-        return answer(lambda: desk.operation(unit, operation_id))
-
-    @tool
-    def order_status(order_id: str) -> dict:
-        """Show an order's dates, receipts, held quantity, forecast, and messages."""
-        return answer(lambda: desk.order_status(order_id))
-
-    @tool
-    def what_if_arrival(order_id: str, arrival: date) -> dict:
-        """Show which operations change if an open order arrives on another day.
-
-        Nothing is saved.
-        """
-        return answer(lambda: desk.what_if(order_id, arrival))
-
-    @tool
-    def read_messages(order_id: str) -> dict:
-        """Read the supplier messages about one order."""
-        return answer(lambda: desk.order_messages(order_id))
-
-    @tool
-    def check_claim(
-        message_id: str,
-        kind: Kind,
-        quote: str,
-        stated_date: str | None = None,
-        precision: Literal["day", "week"] | None = None,
-        first_date: str | None = None,
-        first_quantity: int | None = None,
-    ) -> dict:
-        """Check that a message's exact words support a claim about supply.
-
-        Dates are ISO dates. For a week, give its Monday and precision `week`.
-        `first_date` and `first_quantity` are for the first part of a split delivery.
-        """
-        reading = Reading(
-            kind=kind,
-            date=stated_date,
-            precision=precision,
-            first_date=first_date,
-            first_quantity=first_quantity,
-            evidence=quote,
-        )
-        return answer(lambda: desk.check_claim(message_id, reading))
-
-    @tool
-    def find_alternates(unit: int, operation_id: str, part_number: str) -> dict:
-        """List substitutes approved for this unit with spare stock for the shortage."""
-        return answer(lambda: desk.alternates(unit, operation_id, part_number))
-
-    tools = [
-        list_shortages,
-        operation_shortages,
-        order_status,
-        what_if_arrival,
-        read_messages,
-        check_claim,
-        find_alternates,
-    ]
-    return {t.name: t for t in tools}
+async def connect(desk: Desk, agent: str) -> list[BaseTool]:
+    """Get the tools that the servers grant one agent."""
+    found = []
+    for name in SERVERS:
+        async with MCPAdapter(serve(name, desk, GRANTS[agent])) as adapter:
+            found += await adapter.list_tools()
+    return found
 
 
-def build(desk: Desk, model: BaseChatModel, budget: Budget):
+async def build(desk: Desk, model: BaseChatModel, budget: Budget):
     """Build the planner. Every agent gets only the tools named in `TOOLS`."""
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
@@ -175,17 +96,16 @@ def build(desk: Desk, model: BaseChatModel, budget: Budget):
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         ),
     )
-    available = desk_tools(desk)
-
-    def tools(agent: str) -> list[BaseTool]:
-        return [available[n] for n in sorted(TOOLS[agent]) if n in available]
+    tools = {agent: await connect(desk, agent) for agent in GRANTS}
 
     def limits(agent: str) -> list:
         return [AllowedTools(TOOLS[agent]), SpendingCap(budget, MAX_OUTPUT_TOKENS)]
 
-    graph = create_deep_agent(
+    # In a thread, since Deep Agents reads files while it builds an agent.
+    graph = await asyncio.to_thread(
+        create_deep_agent,
         model=model,
-        tools=tools("planner"),
+        tools=tools["planner"],
         system_prompt=PLANNER,
         middleware=limits("planner"),
         subagents=[
@@ -195,7 +115,7 @@ def build(desk: Desk, model: BaseChatModel, budget: Budget):
                     "Reports what suppliers said about given order IDs, with quotes."
                 ),
                 "system_prompt": SUPPLIER,
-                "tools": tools("supplier-evidence"),
+                "tools": tools["supplier-evidence"],
                 "middleware": limits("supplier-evidence"),
             },
             {
@@ -204,7 +124,7 @@ def build(desk: Desk, model: BaseChatModel, budget: Budget):
                     "Finds approved alternates. Give it the unit, operation, and part."
                 ),
                 "system_prompt": ENGINEERING,
-                "tools": tools("engineering"),
+                "tools": tools["engineering"],
                 "middleware": limits("engineering"),
             },
         ],
@@ -214,13 +134,7 @@ def build(desk: Desk, model: BaseChatModel, budget: Budget):
 
 
 @cache
-def open_desk(seed: int, day: date) -> Desk:
-    # Only the records are kept. The answer key is dropped here.
-    return Desk(generate(seed, "dev").records, day)
-
-
-@cache
-def _graph(seed: int, day: date):
+def _set_up(seed: int, day: date) -> tuple[Desk, BaseChatModel, Budget]:
     from langchain_openai import ChatOpenAI
 
     # Here, so that Studio's traces are masked too.
@@ -235,15 +149,20 @@ def _graph(seed: int, day: date):
     model = ChatOpenAI(
         model=MODEL, max_tokens=MAX_OUTPUT_TOKENS, timeout=60, max_retries=0
     )
-    return build(open_desk(seed, day), model, budget)
+    return open_desk(seed, day), model, budget
 
 
-def make_graph():
+async def make_graph():
     """Build the agent for Studio, on the invented scenario named in the settings."""
-    return _graph(
-        int(os.environ.get("LINEAGEOPS_SEED", "1")),
-        date.fromisoformat(os.environ.get("LINEAGEOPS_DAY", "2027-04-26")),
-    )
+    # In a thread, since this reads and writes files.
+    parts = await asyncio.to_thread(_set_up, *chosen())
+    return await build(*parts)
+
+
+async def ask(question: str) -> str:
+    agent = await make_graph()
+    result = await agent.ainvoke({"messages": [("user", question)]})
+    return result["messages"][-1].text
 
 
 def main() -> None:
@@ -254,8 +173,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question")
     args = parser.parse_args()
-    result = make_graph().invoke({"messages": [("user", args.question)]})
-    print(result["messages"][-1].text)
+    print(asyncio.run(ask(args.question)))
 
 
 if __name__ == "__main__":

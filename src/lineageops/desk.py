@@ -4,13 +4,15 @@ Every method reads records known by that day. Nothing here changes a record or r
 the answer key.
 """
 
+import os
 from dataclasses import replace
 from datetime import date, timedelta
-from functools import cached_property
+from functools import cache, cached_property
 
 from lineageops.claims import Reading, Unsupported, accept
 from lineageops.domain import Commitment, Records
 from lineageops.forecast import fit, predict
+from lineageops.generate import generate
 from lineageops.planning import (
     Line,
     Plan,
@@ -221,3 +223,17 @@ class Desk:
             ],
             "note": "Using one needs a person's approval. Nothing is reserved.",
         }
+
+
+def chosen() -> tuple[int, date]:
+    """The scenario and day named in the settings."""
+    return (
+        int(os.environ.get("LINEAGEOPS_SEED", "1")),
+        date.fromisoformat(os.environ.get("LINEAGEOPS_DAY", "2027-04-26")),
+    )
+
+
+@cache
+def open_desk(seed: int, day: date) -> Desk:
+    # Only the records are kept. The answer key is dropped here.
+    return Desk(generate(seed, "dev").records, day)

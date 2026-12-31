@@ -11,15 +11,16 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from blockbuster import blockbuster_ctx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
-from lineageops.agent import TOOLS, build, open_desk
+from lineageops.agent import TOOLS, build
 from lineageops.budget import Budget, OverBudget
 from lineageops.claims import Reading
-from lineageops.desk import Desk
+from lineageops.desk import Desk, open_desk
 from lineageops.domain import HoldRelease, InspectionHold, Message, Receipt
 from lineageops.planning import plan
 
@@ -75,8 +76,13 @@ class AgentCase(unittest.TestCase):
     def run_agent(self, replies, desk=None, limit=1.0):
         model = Scripted(replies=replies)
         budget = Budget(self.spend, limit, "gpt-6-luna")
-        agent = build(desk or open_desk(1, DAY), model, budget)
-        result = agent.invoke({"messages": [("user", "What should I chase?")]})
+
+        async def run():
+            agent = await build(desk or open_desk(1, DAY), model, budget)
+            # Tools served over MCP can only be called asynchronously.
+            return await agent.ainvoke({"messages": [("user", "What should I chase?")]})
+
+        result = asyncio.run(run())
         return model, result["messages"], budget
 
 
@@ -128,7 +134,7 @@ class ToolTests(AgentCase):
     def test_cap_stops_the_agent_before_the_call(self):
         model = Scripted(replies=[AIMessage("Done.")])
         budget = Budget(self.spend, 0.0001, "gpt-6-luna")
-        agent = build(open_desk(1, DAY), model, budget)
+        agent = asyncio.run(build(open_desk(1, DAY), model, budget))
         with self.assertRaises(OverBudget):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(model.sent, [])
@@ -145,7 +151,7 @@ class ToolTests(AgentCase):
                 self.spend = self.spend.with_name(f"{run}.sqlite3")
                 model = Scripted(replies=[TimeoutError(), AIMessage("Done.")])
                 budget = Budget(self.spend, 1.0, "gpt-6-luna")
-                agent = build(open_desk(1, DAY), model, budget)
+                agent = asyncio.run(build(open_desk(1, DAY), model, budget))
                 question = {"messages": [("user", "Hello")]}
                 if run == "invoke":
                     agent.invoke(question)
@@ -158,10 +164,9 @@ class ToolTests(AgentCase):
     def test_a_lasting_failure_is_not_retried(self):
         model = Scripted(replies=[ValueError("bad"), AIMessage("Done.")])
         budget = Budget(self.spend, 1.0, "gpt-6-luna")
+        agent = asyncio.run(build(open_desk(1, DAY), model, budget))
         with self.assertRaises(ValueError):
-            build(open_desk(1, DAY), model, budget).invoke(
-                {"messages": [("user", "Hello")]}
-            )
+            agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(len(model.sent), 1)
 
 
@@ -277,7 +282,13 @@ class StudioTests(unittest.TestCase):
         # The graph opens its spending ledger in the current folder.
         settings = patch.dict(os.environ, {"OPENAI_API_KEY": "not-a-key"})
         with tempfile.TemporaryDirectory() as folder, chdir(folder), settings:
-            graph = getattr(module, name)()
+
+            async def load():
+                # Studio refuses to run a graph that blocks its event loop.
+                with blockbuster_ctx():
+                    return await getattr(module, name)()
+
+            graph = asyncio.run(load())
         self.assertEqual(graph.name, "lineageops")
 
 
