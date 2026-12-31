@@ -4,24 +4,18 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ## [Unreleased]
 
-### Fixed
+## [0.1.0] - 2026-12-31
 
-- A message that names only a week no longer replaces an exact planning date in that week.
-- Inspection holds and releases apply to a quantity, not the whole order.
-- Alternates no longer include stock that is reserved, needed elsewhere, or of the wrong revision.
-- Claims are rejected when the message gives another year, one date for both parts of a split, or no separate quantity.
-- Forecasts give no date when nothing supports one, and a revised date is not delayed again.
-- The spending cap holds across overlapping runs and failed calls.
+The first release. On invented data, reading supplier messages gave about 9 more days of warning than planning data alone, at a 15% false-alert target. The method, the limits, and the errors found along the way are in `docs/comparison.md`.
 
 ### Added
 
-- LangSmith tracing with common personal data masked, and optional OpenTelemetry traces, metrics, and logs.
-- An early preview of an agent with two subagents that recommends which part to chase, which you can open in LangSmith Studio. It has not been compared with the baselines.
-- A command that replays scenarios and compares warnings with and without supplier messages.
-- Claim extraction from supplier messages, with a check against the quoted text and a spending cap.
-- A forecast of when an order will arrive, with a range, and a command that scores it.
-- A calculation of which operations cannot start, and which substitutes could cover them.
 - A generator for an invented assembly line, its supplier messages, and a separate answer key.
-- A new direction: early warning for parts shortages on an assembly line, with a proposal and evaluation rules.
-- An MIT license.
-- Issue and pull request templates, CI, a release workflow, and a contributing guide.
+- A calculation of which operations cannot start, and which approved substitutes with spare stock could cover them.
+- A forecast of when an order will arrive, with a range, and a command that scores it. It gives no date when nothing supports one.
+- Claim extraction from supplier messages, with a check against the quoted text and a spending cap that holds across overlapping runs.
+- A command that replays scenarios and compares warnings with and without supplier messages.
+- An early preview of an agent with two subagents that recommends which part to chase, which you can open in LangSmith Studio. It has not been compared with the baselines.
+- LangSmith tracing with common personal data masked, and optional OpenTelemetry traces, metrics, and logs.
+- A proposal and the rules for judging results.
+- An MIT license, issue and pull request templates, CI, a release workflow, and a contributing guide.
