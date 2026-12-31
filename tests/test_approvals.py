@@ -21,18 +21,18 @@ from lineageops.approvals import (
     Actions,
     NotEligible,
     action_tools,
-    person_id,
     read_decision,
 )
+from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget
 from lineageops.desk import EngineeringDesk
-from mcp_servers.access import PEOPLE, made_up_claims
+from mcp_servers.access import PEOPLE, caller_id, made_up_claims
 from tests.test_agent import COMPANY, Scripted, call, servers
 
 DAY = date(2027, 4, 26)
 DESK = COMPANY["engineering"]
 MANAGER = made_up_claims("material-manager")
-WHO = person_id(MANAGER)
+WHO = caller_id(MANAGER)
 APPROVE = {"decisions": [{"type": "approve"}]}
 REJECT = {"decisions": [{"type": "reject", "message": "Too risky."}]}
 
@@ -60,13 +60,21 @@ class Case(unittest.TestCase):
     @property
     def actions(self) -> Actions:
         # A new object each time, so that nothing is remembered outside the file.
-        return Actions(self.folder / "actions.sqlite3")
+        return Actions(self.folder / "actions.sqlite3", self.log)
+
+    @property
+    def log(self) -> Audit:
+        return Audit(self.folder / "audit.sqlite3")
+
+    @property
+    def trail(self) -> Trail:
+        return Trail(self.log, WHO, MANAGER["azp"])
 
 
 class RecordTests(Case):
     def propose(self, unit: int, name: str = "", desk: EngineeringDesk = DESK) -> dict:
         name = name or f"proposal {unit}"
-        return self.actions.propose(desk, name, request(unit), "It is short.")
+        return self.actions.propose(desk, name, request(unit), "It is short.", WHO)
 
     def test_a_proposal_records_nothing_until_it_is_approved(self):
         self.propose(9)
@@ -83,7 +91,7 @@ class RecordTests(Case):
     def test_the_record_says_if_the_person_proved_who_they_are(self):
         self.assertIn(PEOPLE["material-manager"]["oid"], WHO)
         self.assertIn("not signed in", WHO)
-        self.assertNotIn("not signed in", person_id({**MANAGER, "iss": "x"}))
+        self.assertNotIn("not signed in", caller_id({**MANAGER, "iss": "x"}))
 
     def test_the_first_decision_stands(self):
         for first, state, count in ((True, "recorded", 1), (False, "rejected", 0)):
@@ -166,7 +174,7 @@ class RecordTests(Case):
         wrong.append({"kind": "expedite_order", "target": {"order_id": settled}})
         for bad in wrong:
             with self.subTest(bad), self.assertRaises(NotEligible):
-                self.actions.propose(DESK, "bad", bad, "")
+                self.actions.propose(DESK, "bad", bad, "", WHO)
 
     def test_only_a_plain_approval_counts(self):
         self.assertEqual(read_decision(APPROVE), (True, ""))
@@ -186,8 +194,8 @@ class RecordTests(Case):
                 self.assertFalse(read_decision(answer)[0])
 
 
-class AgentTests(Case):
-    """The same, through the agent. Each step starts from the files alone."""
+class StepCase(Case):
+    """Runs the agent in steps. Each step starts from the files alone."""
 
     def step(self, replies: list, send, desk: EngineeringDesk = DESK) -> dict:
         async def run():
@@ -198,7 +206,9 @@ class AgentTests(Case):
                 model = Scripted(replies=replies)
                 budget = Budget(self.folder / "spend.sqlite3", 1.0, "gpt-6-luna")
                 recovery = action_tools(desk, self.actions, MANAGER)
-                graph = await agent.build(servers(), recovery, model, budget, saver)
+                graph = await agent.build(
+                    servers(self.log), recovery, self.trail, model, budget, saver
+                )
                 settings = {"configurable": {"thread_id": "one"}}
                 return await graph.ainvoke(send, settings)
 
@@ -206,6 +216,10 @@ class AgentTests(Case):
 
     def ask(self, *calls: AIMessage) -> dict:
         return self.step(list(calls), {"messages": [("user", "Fix unit 9.")]})
+
+
+class AgentTests(StepCase):
+    """The same, through the agent."""
 
     def test_the_run_waits_and_carries_on_after_a_restart(self):
         paused = self.ask(call("propose_alternate", **alternate(9), reason="Short."))
@@ -277,6 +291,7 @@ class CommandTests(Case):
             patch.dict(os.environ, settings),
             patch.object(agent, "_desks", lambda *_: COMPANY),
             patch.object(agent, "_actions", lambda *_: (DESK, self.actions)),
+            patch.object(agent, "_log", lambda: self.log),
             patch.object(agent, "_model", lambda: (model, budget)),
             patch("builtins.input", side_effect=answers),
             contextlib.redirect_stdout(io.StringIO()),

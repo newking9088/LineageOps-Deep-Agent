@@ -32,11 +32,12 @@ from langgraph.types import Command
 
 from lineageops import tracing
 from lineageops.approvals import Actions, action_tools
+from lineageops.audit import Audit, AuditTrail, Trail
 from lineageops.budget import Budget
 from lineageops.desk import EngineeringDesk, Reader
 from lineageops.guard import AllowedTools, SpendingCap
 from lineageops.sign_in import SignInError, signed_in
-from mcp_servers.access import PEOPLE, made_up_claims
+from mcp_servers.access import PEOPLE, caller_id, made_up_claims
 from mcp_servers.common import (
     SERVERS,
     chosen,
@@ -120,12 +121,12 @@ alternates with their revision and spare stock. If there are none, say so. Never
 suggest a part that the tool does not list."""
 
 
-def in_process(desks: dict[str, Reader], person: str) -> dict[str, FastMCP]:
+def in_process(desks: dict[str, Reader], person: str, log: Audit) -> dict[str, FastMCP]:
     """Run the servers here, with the same rules, as if a person had signed in."""
     if person not in PEOPLE:
         raise ValueError(f"LINEAGEOPS_PERSON must be one of {', '.join(PEOPLE)}")
     claims = made_up_claims(person)
-    return {name: serve(name, desks[name], claims) for name in SERVERS}
+    return {name: serve(name, desks[name], log, claims) for name in SERVERS}
 
 
 async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
@@ -140,13 +141,14 @@ async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
 async def build(
     servers: dict[str, FastMCP | Client],
     recovery: list[BaseTool],
+    trail: Trail,
     model: BaseChatModel,
     budget: Budget,
     checkpointer: BaseCheckpointSaver | None = None,
 ):
     """Build the planner. Every agent gets only the tools named in `TOOLS`.
 
-    `recovery` holds the actions that this person may propose.
+    `recovery` holds the actions that this person may propose. `trail` logs the run.
     """
     # Without this, Deep Agents adds a subagent that has all of the planner's tools.
     register_harness_profile(
@@ -173,7 +175,11 @@ async def build(
     )
 
     def limits(agent: str) -> list:
-        return [AllowedTools(TOOLS[agent]), SpendingCap(budget, MAX_OUTPUT_TOKENS)]
+        return [
+            AuditTrail(trail, agent),
+            AllowedTools(TOOLS[agent]),
+            SpendingCap(budget, MAX_OUTPUT_TOKENS),
+        ]
 
     # In a thread, since Deep Agents reads files while it builds an agent.
     graph = await asyncio.to_thread(
@@ -240,10 +246,19 @@ def _desks(seed: int, day: date) -> dict[str, Reader]:
 
 
 @cache
+def _log() -> Audit:
+    return Audit()
+
+
+def _trail(claims: dict) -> Trail:
+    return Trail(_log(), caller_id(claims), claims.get("azp", ""))
+
+
+@cache
 def _actions(seed: int, day: date) -> tuple[EngineeringDesk, Actions]:
     # The records that decide an action, which are the ones that engineering reads.
     desk = open_desk("engineering", scenario(seed), day)
-    return desk, Actions(Path("data/actions.sqlite3"))
+    return desk, Actions(Path("data/actions.sqlite3"), _log())
 
 
 async def _recovery(claims: dict) -> list[BaseTool]:
@@ -256,7 +271,7 @@ async def _nobody() -> tuple[dict[str, FastMCP], dict]:
     """The servers in this process, and the made-up person named in the settings."""
     person = os.environ.get("LINEAGEOPS_PERSON") or "material-manager"
     desks = await asyncio.to_thread(_desks, *chosen())
-    servers = in_process(desks, person)
+    servers = in_process(desks, person, await asyncio.to_thread(_log))
     log.warning("Nobody signed in. Running as the made-up %s.", person)
     return servers, made_up_claims(person)
 
@@ -268,7 +283,8 @@ async def make_graph():
         raise SignInError("Studio works only with LINEAGEOPS_SIGN_IN=none.")
     servers, claims = await _nobody()
     recovery = await _recovery(claims)
-    return await build(servers, recovery, *await asyncio.to_thread(_model))
+    parts = await asyncio.to_thread(_model)
+    return await build(servers, recovery, _trail(claims), *parts)
 
 
 def ask_person(request: dict) -> dict:
@@ -289,7 +305,9 @@ async def ask(question: str | None, thread: str, person: str | None = None) -> s
     parts = await asyncio.to_thread(_model)
     # On disk, so that a waiting approval outlives this process.
     async with AsyncSqliteSaver.from_conn_string("data/threads.sqlite3") as threads:
-        agent = await build(servers, recovery, *parts, checkpointer=threads)
+        agent = await build(
+            servers, recovery, _trail(claims), *parts, checkpointer=threads
+        )
         # The person is part of the name, so nobody returns to another's thread.
         own = f"{claims['oid']}:{thread}"
         settings = {"configurable": {"thread_id": own}}

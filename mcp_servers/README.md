@@ -18,7 +18,7 @@ Each folder here is one server that stands in for a business system with its own
 | `issuer.py` | The local sign-in service |
 | `database.py` | Which tables and columns each server may read |
 | `catalog.py` | The list of servers, for programs that look for one |
-| `common.py` | What all servers share to find data and start |
+| `common.py` | What all servers share to find data, log calls, and start |
 | [`.mcp.json`](../.mcp.json) | Settings for an MCP client that opens this project |
 
 ## Add a server

@@ -57,6 +57,7 @@ Use only public or made-up data.
 - [OpenTelemetry and LangSmith](docs/opentelemetry.md)
 - [The agent, and how to open it in Studio](docs/agent.md)
 - [Approving a recovery action](docs/approval.md)
+- [Audit log](docs/audit.md)
 - [MCP servers, permissions, and sign-in](docs/servers.md)
 - [From a laptop to a large manufacturer](docs/architecture.md)
 - [How results are judged](docs/evaluation.md)

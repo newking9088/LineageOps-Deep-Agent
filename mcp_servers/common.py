@@ -1,5 +1,6 @@
 """What every server shares: finding them, checking each call, and starting them."""
 
+import asyncio
 import json
 import os
 from collections.abc import Callable
@@ -10,12 +11,15 @@ from urllib.parse import urlsplit
 
 import jsonschema  # noqa: F401
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.auth import AuthContext, AuthProvider
+from fastmcp.server.dependencies import get_access_token
+from fastmcp.server.middleware import Middleware
 
+from lineageops.audit import Audit, digest
 from lineageops.desk import NotFound, Reader
 from mcp_servers import database
-from mcp_servers.access import may_use
+from mcp_servers.access import caller_id, may_use
 from mcp_servers.catalog import HOST, PORT
 from mcp_servers.database import scenario  # noqa: F401
 
@@ -66,9 +70,48 @@ def answer(look_up: Callable[[], dict]) -> dict:
         raise ToolError(str(error)) from None
 
 
+class LogCalls(Middleware):
+    """Write each tool call to the audit log, whether it was allowed or not."""
+
+    def __init__(self, name: str, desk: Reader, log: Audit, claims: dict | None):
+        self.name, self.desk, self.log, self.claims = name, desk, log, claims
+
+    def _write(self, call, claims: dict, outcome: str, result=None) -> None:
+        self.log.write(
+            source=f"{self.name} server",
+            event="tool",
+            name=call.name,
+            caller=caller_id(claims) if claims else "unknown",
+            program=claims.get("azp", ""),
+            inputs=call.arguments,
+            outcome=outcome,
+            scenario=self.desk.name,
+            # With the inputs, this is enough to work the result out again.
+            data_version=self.desk.version,
+            result_digest=digest(result) if result is not None else "",
+        )
+
+    async def on_call_tool(self, context, call_next):
+        token = get_access_token()
+        claims = (token.claims if token else self.claims) or {}
+        call = context.message
+        try:
+            result = await call_next(context)
+        except Exception as error:
+            # The library reports a tool that is not allowed as one that is not there.
+            refused = isinstance(error, NotFoundError)
+            outcome = "refused" if refused else f"failed: {type(error).__name__}"
+            await asyncio.to_thread(self._write, call, claims, outcome)
+            raise
+        found = result.structured_content
+        await asyncio.to_thread(self._write, call, claims, "ok", found)
+        return result
+
+
 def serve(
     name: str,
     desk: Reader,
+    log: Audit,
     claims: dict | None = None,
     auth: AuthProvider | None = None,
 ) -> FastMCP:
@@ -86,7 +129,12 @@ def serve(
         return may_use(context.component.name, caller)
 
     # Errors other than ToolError could show internals, so callers get no detail.
-    server = FastMCP(name, auth=auth, mask_error_details=True)
+    server = FastMCP(
+        name,
+        auth=auth,
+        mask_error_details=True,
+        middleware=[LogCalls(name, desk, log, claims)],
+    )
     for tool in import_module(f"mcp_servers.{name}.server").tools(desk):
         server.tool(tool, auth=allowed, annotations={"readOnlyHint": True})
     return server

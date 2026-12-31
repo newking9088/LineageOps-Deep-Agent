@@ -19,6 +19,7 @@ from pydantic import Field
 
 from lineageops.agent import TOOLS, build, in_process
 from lineageops.approvals import Actions, action_tools
+from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget, OverBudget
 from lineageops.claims import Reading
 from lineageops.domain import HoldRelease, InspectionHold, Message, Receipt
@@ -45,8 +46,8 @@ def company(records=RECORDS) -> dict:
 COMPANY = company()
 
 
-def servers(desks=COMPANY, person="material-manager") -> dict:
-    return in_process(desks, person)
+def servers(log: Audit, desks=COMPANY, person="material-manager") -> dict:
+    return in_process(desks, person, log)
 
 
 class Scripted(BaseChatModel):
@@ -92,7 +93,9 @@ class AgentCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.spend = Path(folder.name) / "spend.sqlite3"
-        self.actions = Actions(Path(folder.name) / "actions.sqlite3")
+        self.log = Audit(Path(folder.name) / "audit.sqlite3")
+        self.trail = Trail(self.log, "tenant/person", "program")
+        self.actions = Actions(Path(folder.name) / "actions.sqlite3", self.log)
 
     def recovery(self, desks=COMPANY, person="material-manager") -> list:
         return action_tools(desks["engineering"], self.actions, made_up_claims(person))
@@ -103,8 +106,9 @@ class AgentCase(unittest.TestCase):
 
         async def run():
             agent = await build(
-                servers(desks or COMPANY, person),
+                servers(self.log, desks or COMPANY, person),
                 self.recovery(desks or COMPANY, person),
+                self.trail,
                 model,
                 budget,
             )
@@ -185,7 +189,9 @@ class ToolTests(AgentCase):
     def test_cap_stops_the_agent_before_the_call(self):
         model = Scripted(replies=[AIMessage("Done.")])
         budget = Budget(self.spend, 0.0001, "gpt-6-luna")
-        agent = asyncio.run(build(servers(), self.recovery(), model, budget))
+        agent = asyncio.run(
+            build(servers(self.log), self.recovery(), self.trail, model, budget)
+        )
         with self.assertRaises(OverBudget):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(model.sent, [])
@@ -202,7 +208,9 @@ class ToolTests(AgentCase):
                 self.spend = self.spend.with_name(f"{run}.sqlite3")
                 model = Scripted(replies=[TimeoutError(), AIMessage("Done.")])
                 budget = Budget(self.spend, 1.0, "gpt-6-luna")
-                agent = asyncio.run(build(servers(), self.recovery(), model, budget))
+                agent = asyncio.run(
+                    build(servers(self.log), self.recovery(), self.trail, model, budget)
+                )
                 question = {"messages": [("user", "Hello")]}
                 if run == "invoke":
                     agent.invoke(question)
@@ -215,7 +223,9 @@ class ToolTests(AgentCase):
     def test_a_lasting_failure_is_not_retried(self):
         model = Scripted(replies=[ValueError("bad"), AIMessage("Done.")])
         budget = Budget(self.spend, 1.0, "gpt-6-luna")
-        agent = asyncio.run(build(servers(), self.recovery(), model, budget))
+        agent = asyncio.run(
+            build(servers(self.log), self.recovery(), self.trail, model, budget)
+        )
         with self.assertRaises(ValueError):
             agent.invoke({"messages": [("user", "Hello")]})
         self.assertEqual(len(model.sent), 1)

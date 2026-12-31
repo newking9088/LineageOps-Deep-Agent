@@ -17,9 +17,10 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
 from langgraph.types import interrupt
 
+from lineageops.audit import Audit
 from lineageops.desk import EngineeringDesk
 from lineageops.planning import alternate_options
-from mcp_servers.access import may_act
+from mcp_servers.access import caller_id, may_act
 
 OPEN, RECORDED, REJECTED, REFUSED = "waiting", "recorded", "rejected", "refused"
 OUTCOMES = {
@@ -111,10 +112,14 @@ def action_key(desk: EngineeringDesk, request: dict) -> str:
 
 
 class Actions:
-    """Proposals and recorded actions, kept in one file."""
+    """Proposals and recorded actions, kept in one file.
 
-    def __init__(self, path: Path):
-        self.path = path
+    Each step is written to the audit log before it is saved here. So the log can hold
+    a step that a crash undid, but no action is saved without an event.
+    """
+
+    def __init__(self, path: Path, log: Audit):
+        self.path, self.log = path, log
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction() as db:
             db.execute(
@@ -146,6 +151,29 @@ class Actions:
         finally:
             db.close()
 
+    def _log(
+        self,
+        event: str,
+        desk: EngineeringDesk,
+        run: str,
+        person: str,
+        action: dict,
+        state: str,
+        **details,
+    ) -> None:
+        self.log.write(
+            source="approvals",
+            event=event,
+            name=action["kind"],
+            run=run,
+            caller=person,
+            inputs=action,
+            outcome=state,
+            scenario=desk.name,
+            data_version=desk.version,
+            **details,
+        )
+
     @staticmethod
     def _recorded(db, desk: EngineeringDesk) -> list[dict]:
         rows = db.execute("SELECT action FROM actions WHERE scenario=?", (desk.name,))
@@ -168,13 +196,22 @@ class Actions:
         return KINDS[request["kind"]](desk, used, **request["target"])
 
     def propose(
-        self, desk: EngineeringDesk, name: str, request: dict, reason: str
+        self,
+        desk: EngineeringDesk,
+        name: str,
+        request: dict,
+        reason: str,
+        person: str,
+        run: str = "",
     ) -> dict:
         """Save what the person will be shown. Repeating a call returns the first."""
         with self._transaction() as db:
             find = "SELECT * FROM proposals WHERE id=?"
             if not db.execute(find, (name,)).fetchone():
                 action, summary = self._check(db, desk, request)
+                self._log(
+                    "proposal", desk, run, person, action, OPEN, reason=reason, id=name
+                )
                 saved = (json.dumps(request), json.dumps(action), summary, reason)
                 db.execute(
                     "INSERT INTO proposals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -189,6 +226,7 @@ class Actions:
         approved: bool,
         person: str,
         note: str = "",
+        run: str = "",
     ) -> dict:
         """Close a proposal, and record its action if it was approved and still holds.
 
@@ -202,6 +240,18 @@ class Actions:
             state = REJECTED
             if approved:
                 state, note = self._record(db, desk, saved, person)
+            self._log(
+                "decision",
+                desk,
+                run,
+                person,
+                json.loads(saved["action"]),
+                state,
+                id=name,
+                approved=approved,
+                note=note,
+                proposed_on=saved["data_version"],
+            )
             db.execute(
                 "UPDATE proposals SET state=?, note=?, decided_by=? WHERE id=?",
                 (state, note, person, name),
@@ -235,13 +285,6 @@ class Actions:
         return RECORDED, ""
 
 
-def person_id(claims: dict) -> str:
-    """Who decides, by permanent ID, and whether they proved it."""
-    who = f"{claims['tid']}/{claims['oid']}"
-    # Only a token from the sign-in service names its issuer.
-    return who if "iss" in claims else f"{who} (not signed in)"
-
-
 def read_decision(answer) -> tuple[bool, str]:
     """Only one plain `approve` counts. Anything else is not an approval."""
     try:
@@ -260,7 +303,7 @@ def action_tools(
     desk: EngineeringDesk, actions: Actions, claims: dict
 ) -> list[BaseTool]:
     """The actions that this person may propose, and so approve."""
-    person = person_id(claims)
+    person = caller_id(claims)
 
     def review(runtime: ToolRuntime, kind: str, target: dict, reason: str) -> dict:
         request = {"kind": kind, "target": target}
@@ -269,7 +312,7 @@ def action_tools(
         # needs a name that stays the same.
         name = json.dumps([thread, runtime.tool_call_id, request], sort_keys=True)
         try:
-            saved = actions.propose(desk, name, request, reason)
+            saved = actions.propose(desk, name, request, reason, person, thread)
         except NotEligible as error:
             return {"status": "not proposed", "reason": str(error)}
         if saved["state"] == OPEN:
@@ -295,7 +338,7 @@ def action_tools(
                 }
             )
             approved, note = read_decision(answer)
-            saved = actions.decide(desk, name, approved, person, note)
+            saved = actions.decide(desk, name, approved, person, note, thread)
         result = {
             "status": saved["state"],
             "outcome": OUTCOMES[saved["state"]],

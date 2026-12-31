@@ -13,6 +13,7 @@ import jsonschema
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from lineageops.audit import Audit
 from lineageops.generate import generate
 from mcp_servers.access import ACCESS, APPS, PEOPLE, made_up_claims, may_act, may_use
 from mcp_servers.common import SERVERS, open_desks, serve
@@ -22,6 +23,9 @@ ROOT = Path(__file__).parents[1]
 with tempfile.TemporaryDirectory() as folder:
     create(Path(folder) / "company.sqlite3", generate(1, "dev").records)
     DESKS = open_desks(Path(folder) / "company.sqlite3", date(2027, 4, 26))
+LOGS = tempfile.TemporaryDirectory()
+unittest.addModuleCleanup(LOGS.cleanup)
+LOG = Audit(Path(LOGS.name) / "audit.sqlite3")
 OWN_TOOLS = {
     "planning": {
         "list_shortages",
@@ -127,23 +131,23 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
         for claims in (MANAGER, BUYER, REPORT):
             for name, own in OWN_TOOLS.items():
                 with self.subTest(claims=claims, server=name):
-                    async with Client(serve(name, DESKS[name], claims)) as client:
+                    async with Client(serve(name, DESKS[name], LOG, claims)) as client:
                         self.assertEqual(await names(client), own & usable(claims))
 
     async def test_a_tool_that_is_not_allowed_cannot_be_called(self):
-        async with Client(serve("messages", DESKS["messages"], BUYER)) as client:
+        async with Client(serve("messages", DESKS["messages"], LOG, BUYER)) as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", ORDER)
 
     async def test_nothing_is_allowed_by_default(self):
-        async with Client(serve("planning", DESKS["planning"])) as client:
+        async with Client(serve("planning", DESKS["planning"], LOG)) as client:
             self.assertEqual(await names(client), set())
             with self.assertRaises(ToolError):
                 await client.call_tool("order_status", ORDER)
 
     async def test_tools_are_marked_as_read_only(self):
         for name, own in OWN_TOOLS.items():
-            async with Client(serve(name, DESKS[name], MANAGER)) as client:
+            async with Client(serve(name, DESKS[name], LOG, MANAGER)) as client:
                 tools = await client.list_tools()
                 self.assertEqual({t.name for t in tools}, own)
                 for tool in tools:
@@ -160,14 +164,17 @@ from blockbuster import blockbuster_ctx
 from pathlib import Path
 import sys
 from lineageops.agent import connect, in_process
+from lineageops.audit import Audit
 from mcp_servers.common import open_desks, scenario
 
-async def call(desks):
-    tools = await connect(in_process(desks, "material-manager"))
+async def call(desks, log):
+    tools = await connect(in_process(desks, "material-manager", log))
     with blockbuster_ctx():
         await tools["list_shortages"].ainvoke({})
 
-asyncio.run(call(open_desks(scenario(1, Path(sys.argv[1])), date(2027, 4, 26))))
+folder = Path(sys.argv[1])
+desks = open_desks(scenario(1, folder), date(2027, 4, 26))
+asyncio.run(call(desks, Audit(folder / "audit.sqlite3")))
 """
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run(
@@ -178,7 +185,7 @@ asyncio.run(call(open_desks(scenario(1, Path(sys.argv[1])), date(2027, 4, 26))))
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_wrong_id_is_explained(self):
-        async with Client(serve("planning", DESKS["planning"], MANAGER)) as client:
+        async with Client(serve("planning", DESKS["planning"], LOG, MANAGER)) as client:
             with self.assertRaisesRegex(ToolError, "no order"):
                 await client.call_tool("order_status", {"order_id": "PO-99999"})
 
@@ -186,7 +193,7 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
         broken = patch.object(
             type(DESKS["planning"]), "order_status", side_effect=OSError("secret")
         )
-        async with Client(serve("planning", DESKS["planning"], MANAGER)) as client:
+        async with Client(serve("planning", DESKS["planning"], LOG, MANAGER)) as client:
             with broken, self.assertRaises(ToolError) as caught:
                 await client.call_tool("order_status", ORDER)
         self.assertNotIn("secret", str(caught.exception))

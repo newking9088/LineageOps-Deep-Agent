@@ -1,7 +1,6 @@
 """Who may use which tool. Every server asks this on every call."""
 
 import json
-import logging
 import tomllib
 from pathlib import Path
 
@@ -23,8 +22,6 @@ KEYS = f"{SIGN_IN}/discovery/v2.0/keys"
 
 SECRETS = Path("data/sign-in")
 """Where the local issuer leaves each program's secret. Git ignores it."""
-
-log = logging.getLogger(__name__)
 
 
 def scope(app: str, name: str = ".default") -> str:
@@ -74,6 +71,13 @@ def may_act(action: str, claims: dict) -> bool:
     )
 
 
+def caller_id(claims: dict) -> str:
+    """Who calls, by permanent ID, and whether they proved it."""
+    who = f"{claims['tid']}/{claims['oid']}"
+    # Only a token from the sign-in service names its issuer.
+    return who if "iss" in claims else f"{who} (not signed in)"
+
+
 def made_up_claims(person: str, program: str = "lineageops-agent") -> dict:
     """What a token would say, for a run in one process where nobody signs in."""
     return {
@@ -92,9 +96,6 @@ class Verifier(JWTVerifier):
         found = await super().load_access_token(token)
         if not found or not found.expires_at or found.claims.get("tid") != TENANT:
             return None
-        # The IDs, since names and email addresses can change or be reused.
-        who = found.claims
-        log.info("caller %s/%s through %s", TENANT, who.get("oid"), who.get("azp"))
         return found
 
 

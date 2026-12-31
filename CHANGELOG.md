@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- An audit log of every question, model call, tool call, answer, and approval, with who asked and through which program. `python -m lineageops.audit` shows it.
 - The agent can propose using an alternate part or expediting an order. Nothing is recorded until a person with the right role approves it.
 - MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks the person and the program on every call, and can read only its own tables and columns.
 - A catalog that lists the servers through the MCP registry's API.

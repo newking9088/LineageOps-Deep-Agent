@@ -55,6 +55,8 @@ class Reader:
 
     name = ""
     """Which set of records this is."""
+    also_seen: list = []
+    """Rows that `records` does not hold, so that `version` covers them too."""
 
     def __init__(self, rows: dict[str, list], day: date):
         self.day = day
@@ -72,7 +74,7 @@ class Reader:
     @cached_property
     def version(self) -> str:
         """Changes when the day, or any record this reader has, changes."""
-        seen = repr((self.day, self.records))
+        seen = repr((self.day, self.records, self.also_seen))
         return hashlib.sha256(seen.encode()).hexdigest()
 
     @cached_property
@@ -92,6 +94,7 @@ class PlanningDesk(Reader):
         rows = dict(rows)
         self.messages = [m for m in rows.pop("messages") if m.known_on <= day]
         super().__init__(rows, day)
+        self.also_seen = self.messages
 
     def shortages(self, days_ahead: int = 60, limit: int = 10) -> dict:
         last = self.day + timedelta(days=days_ahead)

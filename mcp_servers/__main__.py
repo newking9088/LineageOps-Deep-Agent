@@ -2,11 +2,11 @@
 
 import argparse
 import asyncio
-import logging
 
 import uvicorn
 from dotenv import load_dotenv
 
+from lineageops.audit import PATH, Audit
 from mcp_servers import catalog
 from mcp_servers.access import ISSUER_HOST, ISSUER_PORT, SECRETS, sign_in_check
 from mcp_servers.common import SERVERS, address, chosen, open_desk, scenario, serve
@@ -17,6 +17,7 @@ async def run(names: list[str], issuer: Issuer) -> None:
     seed, day = chosen()
     path = scenario(seed)
     issuer.save_secrets(SECRETS)
+    log = Audit(PATH)
     # Only this machine can connect, since tokens travel without encryption.
     running = [
         uvicorn.Server(uvicorn.Config(app, host, port, log_level="warning")).serve()
@@ -28,15 +29,13 @@ async def run(names: list[str], issuer: Issuer) -> None:
     for name in names:
         host, port = address(name)
         auth = sign_in_check(name, f"http://{host}:{port}")
-        server = serve(name, open_desk(name, path, day), auth=auth)
+        server = serve(name, open_desk(name, path, day), log, auth=auth)
         running.append(server.run_http_async(host=host, port=port, show_banner=False))
     await asyncio.gather(*running)
 
 
 def main() -> None:
     load_dotenv()
-    logging.basicConfig(format="%(asctime)s %(message)s")
-    logging.getLogger("mcp_servers").setLevel(logging.INFO)
     parser = argparse.ArgumentParser(
         prog="python -m mcp_servers",
         description="Start the local sign-in, the catalog, and the MCP servers.",

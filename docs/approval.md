@@ -38,7 +38,7 @@ The roles are in [`access.json`](../mcp_servers/access.json). Each decision is s
 - **Only you can return to your paused run.** Another person who uses its thread ID finds nothing.
 - **A restart loses nothing.** The paused run, the proposal, and the actions are on disk.
 
-The check and the write are one database transaction in `data/actions.sqlite3`.
+The check and the write are one database transaction in `data/actions.sqlite3`. Each proposal and decision is written to the [audit log](audit.md) first, and nothing is recorded without that.
 
 This code runs with the agent and is not a shared server. It reads the records with the same database permissions as the engineering server, so it works from the data and not from what the model says.
 

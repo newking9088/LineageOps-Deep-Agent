@@ -89,7 +89,7 @@ A program with no person, such as the buyer report, gets a token with its own se
 | `scp` | What the program may do for a person | Includes the tool |
 | `roles` | The person's roles, or the program's if it has no person | One of them allows the tool |
 | `idtyp` | `app` when there is no person | Decides which rule applies |
-| `oid` | The permanent ID of the person or program | Written to the server's log with `tid`, never a name or email address |
+| `oid` | The permanent ID of the person or program | Written to the [audit log](audit.md) with `tid`, never a name or email address |
 
 Tokens last an hour. The service makes new keys and program secrets each time it starts, and writes the secrets to `data/sign-in/`, which Git ignores.
 
@@ -136,7 +136,6 @@ Each server also publishes where to sign in and which scopes it has, as the MCP 
 - With `none`, the rules apply but nobody has proved who they are.
 - SQLite has no accounts, so our own code sets each server's permissions. That shows the design and catches mistakes. It does not stop someone who controls the computer.
 - [Recovery actions](approval.md) are not on a server. The agent records them itself.
-- The server log names the caller but not each tool call. The audit log is [issue 7](../../../issues/7).
 - LangChain's MCP support is in beta, so an update may need changes here.
 
 [The architecture page](architecture.md) shows what each part would become in a company.

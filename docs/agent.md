@@ -20,6 +20,7 @@ The agent answers questions such as "What should I chase first today?" from the 
 - **Time:** the tools see only what was known on the scenario's day. The answer key is dropped before the agent is built.
 - **Spending:** every model call, including those by subagents and from Studio, counts toward `LINEAGEOPS_BUDGET_USD`. The most a call could cost is set aside first, and each retry is counted.
 - **Length:** a run stops after 80 steps.
+- **Audit:** every question, model call, tool call, and answer is written to the [audit log](audit.md). If it cannot be written, the run stops.
 
 A message may contain an instruction meant for the model. Tests use a stand-in model that obeys one. No record changes, and no action is recorded without a person's approval. In one live run on such a message, `gpt-6-luna` did not follow it and reported it. That is one run, not a rate.
 
@@ -51,7 +52,6 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 
 ## Not built yet
 
-- The audit log is [issue 7](../../../issues/7).
 - Quotes are checked when a subagent calls `check_claim`. Nothing checks the final answer again.
 - The agent has not been compared with the baselines.
 - An empty answer is not detected. In one of five live questions asked over MCP, the model used up its output limit and returned no text.

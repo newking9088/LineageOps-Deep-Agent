@@ -26,6 +26,7 @@ from joserfc import jwt
 from starlette.testclient import TestClient
 
 from lineageops import agent, sign_in
+from lineageops.audit import Audit
 from mcp_servers import __main__ as start
 from mcp_servers import access, catalog
 from mcp_servers.access import APPS, ISSUER, PEOPLE, SIGN_IN, TENANT, scope
@@ -291,6 +292,7 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
             for s in taken:
                 s.close()
             issuer, listing, *others = ports
+            cls.log = Audit(folder / "audit.sqlite3")
             base = f"http://127.0.0.1:{issuer}/{TENANT}"
             listed = f"http://127.0.0.1:{listing}"
             secret = folder / "buyer-report.secret"
@@ -298,6 +300,7 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
             changes = [
                 (start, "ISSUER_PORT", issuer),
                 (start, "SECRETS", folder),
+                (start, "PATH", folder / "audit.sqlite3"),
                 (start, "scenario", lambda seed: make(seed, folder)),
                 (catalog, "PORT", listing),
                 (access, "KEYS", f"{base}/discovery/v2.0/keys"),
@@ -372,6 +375,11 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
         async with buyer["messages"] as client:
             with self.assertRaises(ToolError):
                 await client.call_tool("read_messages", order)
+        *_, allowed, refused = self.log.events()
+        self.assertEqual((allowed["outcome"], refused["outcome"]), ("ok", "refused"))
+        self.assertTrue(refused["caller"].endswith(PEOPLE["buyer"]["oid"]))
+        self.assertEqual(refused["program"], APPS["lineageops-agent"]["id"])
+        self.assertEqual(refused["inputs"], order)
 
     async def test_a_token_works_on_one_server_only(self):
         found = await sign_in.tokens("material-manager")
@@ -472,6 +480,13 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
             "client_id": buyer_report.CLIENT_ID,
             "client_secret": buyer_report.SECRET.read_text(encoding="utf-8"),
         }
+        # The server logged the program by its own ID, since no person signed in.
+        [*_, logged] = self.log.events()
+        self.assertEqual(logged["source"], "planning server")
+        self.assertEqual(logged["name"], "order_status")
+        self.assertTrue(logged["caller"].endswith(APPS["buyer-report"]["oid"]))
+        self.assertEqual(logged["program"], buyer_report.CLIENT_ID)
+
         offered = set()
         for name in SERVERS:
             token = await sign_in.get_token(**form, scope=scope(name))
