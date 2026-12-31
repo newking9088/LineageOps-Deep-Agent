@@ -18,6 +18,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 - Every model call is now charged to the spending cap. Summarization of long histories is turned off, and a model from a provider other than OpenAI is refused.
 - A split delivery or a named week can be simulated, and every operation that changes is shown with its values before and after. A checked split claim returns both parts.
+- An empty list of alternates says why, a shortage window of no days is an error, and a vague delay no longer erases a stated date in the comparison.
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
 - Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.

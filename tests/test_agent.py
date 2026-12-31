@@ -530,6 +530,39 @@ class DeskTests(unittest.TestCase):
             (found["first_date"], found["first_quantity"]), ("2027-06-06", 2)
         )
 
+    def test_an_empty_list_of_alternates_says_why(self):
+        desk = COMPANY["engineering"]
+
+        def on_file(x):
+            return any(
+                (a.part_number, a.revision) == (x.part_number, x.revision)
+                and a.first_unit <= x.unit <= a.last_unit
+                for a in desk.records.alternates
+            )
+
+        def ask(x):
+            found = desk.alternates(x.unit, x.operation_id, x.part_number)
+            self.assertEqual(found["approved_for_this_unit"], [])
+            return found
+
+        covered = next(x for x in desk.plan.lines if not x.short and on_file(x))
+        self.assertIn("not short", ask(covered)["why_none"])
+        none = next(x for x in desk.upcoming_shortages if not on_file(x))
+        self.assertIn("No alternate is approved", ask(none)["why_none"])
+
+        listed = next(x for x in desk.upcoming_shortages if on_file(x))
+        empty = copy.copy(desk)
+        empty.records = replace(desk.records, stock=[], reservations=[])
+        empty.__dict__.pop("plan", None)
+        found = empty.alternates(listed.unit, listed.operation_id, listed.part_number)
+        self.assertIn("not enough spare stock", found["why_none"])
+        self.assertEqual(found["approved_without_enough_stock"][0]["spare_quantity"], 0)
+
+    def test_a_window_without_days_is_an_error(self):
+        for days in (0, -1):
+            with self.assertRaisesRegex(ValueError, "days_ahead"):
+                COMPANY["planning"].shortages(days)
+
     def test_a_much_later_arrival_makes_operations_short(self):
         desk = COMPANY["planning"]
         used = next(

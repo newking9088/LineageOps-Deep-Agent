@@ -37,6 +37,20 @@ def records() -> Records:
     )
 
 
+def later_delay(claims: list[Claim]) -> list[Claim]:
+    warning = claim("possible_delay", TODAY + timedelta(days=1))
+    return [*claims, replace(warning, message_id="MSG-2")]
+
+
+class VagueDelayTests(unittest.TestCase):
+    def test_a_vague_delay_keeps_the_last_stated_date(self):
+        late = NEED + timedelta(days=30)
+        said = later_delay([claim("new_date", day=late)])
+        changed, _, doubted = apply_claims(records(), said, TODAY + timedelta(days=2))
+        self.assertEqual(changed.commitments[-1].promised_date, late)
+        self.assertEqual(doubted, {"PO-1"})
+
+
 def claim(kind, known_on=TODAY, day=None, first=None, quantity=None) -> Claim:
     return Claim(
         "MSG-1", "PO-1", "X", known_on, kind, day, "day", first, quantity, "text"

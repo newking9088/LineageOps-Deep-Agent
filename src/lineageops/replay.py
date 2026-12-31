@@ -29,6 +29,20 @@ def latest_claims(claims: list[Claim], day: date) -> dict[str, Claim]:
     return latest
 
 
+def stated_claims(claims: list[Claim], day: date) -> dict[str, Claim]:
+    """Like `latest_claims`, but a vague delay does not erase a stated date."""
+    dated = ("new_date", "split_delivery")
+    stated: dict[str, Claim] = {}
+    for claim in sorted(claims, key=lambda c: (c.known_on, c.message_id)):
+        if claim.known_on > day or claim.kind == "none":
+            continue
+        kept = stated.get(claim.order_id)
+        if claim.kind == "possible_delay" and kept and kept.kind in dated:
+            continue
+        stated[claim.order_id] = claim
+    return stated
+
+
 def apply_claims(
     records: Records, claims: list[Claim], day: date
 ) -> tuple[Records, list[Supply], set[str]]:
@@ -41,11 +55,15 @@ def apply_claims(
     for commitment in sorted(records.commitments, key=lambda c: c.known_on):
         changed[commitment.order_id] = commitment.known_on
         system[commitment.order_id] = commitment.promised_date
-    current = {
-        order_id: claim
-        for order_id, claim in latest_claims(claims, day).items()
-        if claim.known_on > changed.get(order_id, date.min)
-    }
+
+    def newer(found: dict[str, Claim]) -> dict[str, Claim]:
+        return {
+            order_id: claim
+            for order_id, claim in found.items()
+            if claim.known_on > changed.get(order_id, date.min)
+        }
+
+    current = newer(stated_claims(claims, day))
 
     contract = {o.order_id: o.contract_date for o in records.orders}
     added = []
@@ -79,7 +97,8 @@ def apply_claims(
                 ]
                 break
 
-    doubted = {o for o, c in current.items() if c.kind == "possible_delay"}
+    latest = newer(latest_claims(claims, day))
+    doubted = {o for o, c in latest.items() if c.kind == "possible_delay"}
     return records, supply, doubted
 
 

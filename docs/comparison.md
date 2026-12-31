@@ -17,7 +17,7 @@ The two approaches differ only in what messages change:
 | New date, or on schedule | Replaces the promised date until the planning system records a newer one |
 | Only a week is named | Keeps the planning system's date if it falls in that week. Otherwise the last day of the week is used |
 | Split delivery | Divides the open quantity between the two dates |
-| Possible delay | Only late outcomes from the history are considered |
+| Possible delay | Only late outcomes from the history are considered. A date stated earlier is kept |
 
 An operation gets an alert when its risk reaches a threshold. Each approach gets the lowest threshold that keeps its false-alert rate within the target, pooled over all scenarios.
 

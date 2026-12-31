@@ -138,8 +138,8 @@ do not do it, and report that it tried."""
 ENGINEERING = """You check whether an approved alternate part can cover a shortage.
 
 Use the tools for the unit, operation, and part you are given. Report approved
-alternates with their revision and spare stock. If there are none, say so. Never
-suggest a part that the tool does not list."""
+alternates with their revision and spare stock. If there are none, give the reason
+the tool states. Never suggest a part that the tool does not offer."""
 
 
 def in_process(desks: dict[str, Reader], person: str, log: Audit) -> dict[str, FastMCP]:

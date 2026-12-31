@@ -178,12 +178,16 @@ class PlanningDesk(Reader):
         self.also_seen = self.messages
 
     def shortages(self, days_ahead: int = 60, limit: int = 10) -> dict:
+        if days_ahead < 1:
+            # An empty answer would read as "nothing is short".
+            raise NotFound("days_ahead must be 1 or more")
         last = self.day + timedelta(days=days_ahead)
         found = [x for x in self.upcoming_shortages if x.need_date <= last]
         most = max(1, min(limit, 20))
         overdue = self.overdue_shortages
         return {
             "today": self.day.isoformat(),
+            "days_ahead": days_ahead,
             # Blocked already, so `days_ahead` does not apply to these.
             "overdue_total": len(overdue),
             "overdue": self._flagged(overdue[:most]),
@@ -413,11 +417,49 @@ class EngineeringDesk(Reader):
                         "spare_quantity": spare,
                     }
                 )
-        return {
+        found = {
             "short_quantity": line.short_quantity,
             "alternate_approved": covered,
             "approved_for_this_unit": offered,
             "note": "Using one needs a person's approval. Nothing is reserved.",
+        }
+        if not offered:
+            found |= self._why_none(line, covered, used)
+        return found
+
+    def _why_none(self, line: Line, covered: bool, used: Counter) -> dict:
+        """Why no alternate is offered for a line."""
+        if not line.short:
+            return {"why_none": "This part is not short for that operation."}
+        if covered:
+            return {"why_none": "An alternate is already approved for this shortage."}
+        listed = [
+            a
+            for a in self.records.alternates
+            if (a.part_number, a.revision) == (line.part_number, line.revision)
+            and a.first_unit <= line.unit <= a.last_unit
+        ]
+        if not listed:
+            return {"why_none": "No alternate is approved for this part on this unit."}
+        # Stock left after what every operation already needs.
+        free = {
+            (s.part_number, s.revision): s.quantity
+            for s in plan(self.records, []).remaining_stock
+        }
+        return {
+            "why_none": "Alternates are approved, but there is not enough spare stock.",
+            "approved_without_enough_stock": [
+                {
+                    "part_number": a.alternate_number,
+                    "revision": a.alternate_revision,
+                    "spare_quantity": max(
+                        0,
+                        free.get((a.alternate_number, a.alternate_revision), 0)
+                        - used[a.alternate_number, a.alternate_revision],
+                    ),
+                }
+                for a in listed
+            ],
         }
 
 
