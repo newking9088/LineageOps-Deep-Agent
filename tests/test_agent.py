@@ -13,11 +13,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from blockbuster import blockbuster_ctx
+from fastmcp import FastMCP
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
+from lineageops import agent
 from lineageops.agent import (
     DELEGATIONS,
     PLANNER_MODEL_CALLS,
@@ -391,6 +393,28 @@ class CheckedAnswerTests(AgentCase):
             with self.subTest(reply=reply.text):
                 _, messages, _ = self.run_agent([reply])
                 self.assertTrue(messages[-1].text.startswith("Incomplete run"))
+
+
+class FailureTests(AgentCase):
+    def test_the_answer_says_which_evidence_is_missing(self):
+        _, messages, _ = self.run_agent(
+            [call("order_status", order_id="PO-99999"), final("Unknown order.")]
+        )
+        self.assertIn(
+            "Evidence missing, because these calls failed\n"
+            "- order_status, order_id PO-99999",
+            messages[-1].text,
+        )
+
+    def test_two_servers_with_one_tool_name_stop_the_start(self):
+        def order_status() -> str:
+            return ""
+
+        servers = {name: FastMCP(name) for name in ("one", "two")}
+        for server in servers.values():
+            server.tool(order_status)
+        with self.assertRaisesRegex(ValueError, "order_status"):
+            asyncio.run(agent.connect(servers))
 
 
 class InjectionTests(AgentCase):

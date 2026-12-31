@@ -179,7 +179,11 @@ async def connect(servers: dict[str, FastMCP | Client]) -> dict[str, BaseTool]:
     found = {}
     for server in servers.values():
         async with MCPAdapter(server) as adapter:
-            found |= {tool.name: tool for tool in await adapter.list_tools()}
+            offered = {tool.name: tool for tool in await adapter.list_tools()}
+        if twice := sorted(set(found) & set(offered)):
+            # One would replace the other, and nothing would say which answered.
+            raise ValueError(f"Two servers offer the tool {', '.join(twice)}.")
+        found |= offered
     return found
 
 
@@ -381,13 +385,20 @@ async def ask(question: str | None, thread: str, person: str | None = None) -> s
         if not question and not (await agent.aget_state(settings)).next:
             raise NothingWaiting(f"You have nothing waiting in thread {thread}.")
         asked = {"messages": [("user", question)]} if question else None
-        result = await asyncio.wait_for(agent.ainvoke(asked, settings), RUN_SECONDS)
-        while waiting := result.get("__interrupt__"):
-            answers = {}
-            for pause in waiting:
-                answers[pause.id] = await asyncio.to_thread(ask_person, pause.value)
-            resumed = agent.ainvoke(Command(resume=answers), settings)
-            result = await asyncio.wait_for(resumed, RUN_SECONDS)
+        try:
+            run = agent.ainvoke(asked, settings)
+            result = await asyncio.wait_for(run, RUN_SECONDS)
+            while waiting := result.get("__interrupt__"):
+                answers = {}
+                for pause in waiting:
+                    answer = await asyncio.to_thread(ask_person, pause.value)
+                    answers[pause.id] = answer
+                resumed = agent.ainvoke(Command(resume=answers), settings)
+                result = await asyncio.wait_for(resumed, RUN_SECONDS)
+        except Exception as error:
+            if (await agent.aget_state(settings)).next:
+                error.add_note(f"The run is saved. To carry on, use --resume {thread}")
+            raise
     return result["messages"][-1].text
 
 

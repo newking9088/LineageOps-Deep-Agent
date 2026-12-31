@@ -119,6 +119,10 @@ async def person_token(program: str, wanted: str, person: str | None = None) -> 
     return reply["access_token"]
 
 
+CALL_SECONDS = 30
+"""How long one call to a server may take."""
+
+
 class OnBehalf(httpx2.Auth):
     """Swap a person's sign-in for a token that one server accepts, and renew it."""
 
@@ -181,7 +185,7 @@ async def signed_in(person: str | None = None) -> tuple[dict[str, Client], dict]
     for name, url in addresses.items():
         auth = OnBehalf(name, token)
         await auth.current()
-        clients[name] = Client(url, auth=auth)
+        clients[name] = Client(url, auth=auth, timeout=CALL_SECONDS)
     return clients, checked.claims
 
 

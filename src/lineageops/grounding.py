@@ -83,16 +83,20 @@ def results(messages: list) -> list[str]:
     }
     found = []
     for message in messages:
-        if not isinstance(message, ToolMessage) or message.status == "error":
+        if not isinstance(message, ToolMessage) or message.name == Answer.__name__:
             continue
-        if message.name in ("task", Answer.__name__):
+        args = asked.get(message.tool_call_id, {})
+        named = {k: v for k, v in args.items() if k in NAMING}
+        if message.status == "error":
+            found.append(json.dumps({"failed": message.name, **named}, sort_keys=True))
+            continue
+        # A subagent's words are not evidence. Its own tool results arrive apart.
+        if message.name == "task":
             continue
         try:
             result = json.loads(message.text)
         except ValueError:
             continue
-        args = asked.get(message.tool_call_id, {})
-        named = {k: v for k, v in args.items() if k in NAMING}
         found.append(json.dumps({**named, "result": result}, sort_keys=True))
     return found
 
@@ -161,11 +165,24 @@ def written(finding: Finding) -> str:
     return "- " + ", ".join(labels[k].format(v) for k, v in values.items())
 
 
+def missing(evidence: list[str]) -> str:
+    """The calls that failed, so a reader knows what the answer lacks."""
+    lines = []
+    for item in map(json.loads, evidence):
+        if name := item.pop("failed", None):
+            about = "".join(f", {k} {v}" for k, v in item.items())
+            lines.append(f"- {name}{about}")
+    if not lines:
+        return ""
+    return "Evidence missing, because these calls failed\n" + "\n".join(lines)
+
+
 def render(answer: Answer, evidence: list[str], asked: str) -> str:
     """The checked answer as text."""
-    seen = [r for item in evidence for r in records(json.loads(item))]
+    read = [e for e in evidence if "failed" not in json.loads(e)]
+    seen = [r for item in read for r in records(json.loads(item))]
     kept = [f for f in answer.findings if supported(f, seen)]
-    parts = []
+    parts = [lost] if (lost := missing(evidence)) else []
     for kind, title in (
         ("may_stop", "What may stop, and when"),
         ("supplier_said", "What the supplier said"),
@@ -192,7 +209,7 @@ def render(answer: Answer, evidence: list[str], asked: str) -> str:
             "Left out, because no tool result shows these together\n" + "\n".join(left)
         )
     text = f"{answer.recommendation} {answer.unknown}"
-    known = set(IDS.findall(" ".join(evidence) + " " + asked))
+    known = set(IDS.findall(" ".join(read) + " " + asked))
     if strange := [x for x in dict.fromkeys(IDS.findall(text)) if x not in known]:
         parts.append("Named above but in no tool result: " + ", ".join(strange))
     return "\n\n".join(parts)
@@ -234,6 +251,8 @@ class CheckedAnswer(Evidence):
                 "Incomplete run: there is no checked answer. The following was not "
                 f"checked.\n\n{said}"
             )
+            if lost := missing(state.get("evidence", [])):
+                text += f"\n\n{lost}"
         else:
             asked = " ".join(m.text for m in messages if m.type == "human")
             text = render(answer, state.get("evidence", []), asked)

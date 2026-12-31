@@ -22,7 +22,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 - A supplier claim is rejected when its date is negated, or its quote does not say what the claim says. A checked claim states that only the words were matched.
 - The agent's answer is checked against what its tools returned. Findings that no tool shows are listed apart, and an empty or cut-off run says it is incomplete.
 - Approval reads the records again, the agent stops if a server uses another scenario or day, and the model's reason is shown as one line of printable text.
-- The agent's answer is checked against what its tools returned. Findings that no tool shows are listed apart, and an empty or cut-off run says it is incomplete.
+- Calls to signed-in servers have a deadline, answers list the calls that failed, a tool name offered twice stops the start, and errors say how to resume a saved run.
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
 - Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.

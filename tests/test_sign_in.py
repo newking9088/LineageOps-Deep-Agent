@@ -364,6 +364,12 @@ class WholeSystemTests(unittest.IsolatedAsyncioTestCase):
         # A tool still works after the connection that listed it has closed.
         self.assertTrue(await remote["list_shortages"].ainvoke({}))
 
+    async def test_every_call_to_a_server_has_a_deadline(self):
+        clients, _ = await sign_in.signed_in("buyer")
+        for name, client in clients.items():
+            with self.subTest(server=name):
+                self.assertEqual(client._session_kwargs["read_timeout_seconds"], 30)
+
     async def test_a_buyer_cannot_read_messages_through_the_agent(self):
         order = {"order_id": "PO-00001"}
         manager, _ = await sign_in.signed_in("material-manager")
