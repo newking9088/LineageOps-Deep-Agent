@@ -69,12 +69,12 @@ At the 15% target:
 
 | Measure | Planning data | Messages read by the model | Messages read from the answer key |
 |---|---|---|---|
-| Warning lead time, days | 24.6 | 33.9 | 34.1 |
+| Warning lead time, days | 24.6 | 33.85 | 34.1 |
 | Missed stops | 0.8% | 0.5% | 0.5% |
 | Top-priority accuracy | 79.7% | 83.0% | 83.0% |
 | False-alert rate | 12.1% | 13.8% | 13.9% |
 
-Reading messages gave about 9 more days of warning, between 6.0 and 11.7 days in every scenario. It also raised more false alerts at this target. That does not explain the gain: at the 20% target, planning data raised more false alerts than this (18.0%) and still warned only 25.2 days ahead.
+Reading messages gave about 9 more days of warning, between 6.0 and 11.5 days in every scenario. It also raised more false alerts at this target. That does not explain the gain: at the 20% target, planning data raised more false alerts than this (18.0%) and still warned only 25.2 days ahead.
 
 Few stops are missed either way: 21 with planning data and 13 with messages.
 
@@ -83,9 +83,9 @@ At the other targets:
 | Target | Approach | Lead days | Missed stops | False alerts | Top priority |
 |---|---|---|---|---|---|
 | 20% | Planning data | 25.2 | 0.6% | 18.0% | 79.7% |
-| 20% | Model | 35.0 | 0.4% | 17.4% | 83.0% |
+| 20% | Model | 34.85 | 0.4% | 17.3% | 83.0% |
 | 25% | Planning data | 26.4 | 0.5% | 23.4% | 79.7% |
-| 25% | Model | 35.8 | 0.3% | 20.4% | 83.0% |
+| 25% | Model | 35.6 | 0.3% | 20.2% | 83.0% |
 
 ### Control
 
@@ -97,10 +97,10 @@ Seeds 101 to 110 have 2,344 stopped operations. At the 15% target:
 
 | Measure | Planning data | Messages read by the model | Messages read from the answer key |
 |---|---|---|---|
-| Warning lead time, days | 24.2 | 33.2 | 33.5 |
+| Warning lead time, days | 24.2 | 33.1 | 33.5 |
 | Missed stops | 0.6% | 0.4% | 0.4% |
 | Top-priority accuracy | 80.5% | 83.6% | 83.6% |
-| False-alert rate | 11.7% | 12.8% | 12.8% |
+| False-alert rate | 11.7% | 12.7% | 12.8% |
 
 The first published results on this set were 23.5 days with planning data and 32.4 with the model, with about 6% of stops missed by both. The gain in warning time was about 9 days then too.
 
@@ -109,16 +109,17 @@ The first published results on this set were 23.5 days with planning data and 32
 - A message naming only a week replaced an exact planning date in that week with an earlier one. The control on seeds 101 to 110 showed this.
 - Seeds 201 to 210 were then run from the answer key. Reading messages could not get its false-alert rate down to 15% at any threshold, so it gave no alerts at that target. Planning data warned 24.0 days ahead and missed 6.2% of stops.
 - A review of the code, not of that run, found errors in inspection holds, alternates, claim checks, and forecasts. Fixing them gave the results above.
-- The corrected claim check then rejected claims that were right, because it treated the full stop in "1 Jun." as part of the date. This was found by looking at rejected claims from seeds 201 to 210, so that set influenced this fix. Before the fix, 208 of 11,268 claims were rejected and the model's lead time was 33.4 days. After it, none were rejected and the lead time is 33.9 days.
+- The corrected claim check then rejected claims that were right, because it treated the full stop in "1 Jun." as part of the date. This was found by looking at rejected claims from seeds 201 to 210, so that set influenced this fix. Before the fix, 208 of 11,268 claims were rejected and the model's lead time was 33.4 days. After it, none were rejected and the lead time was 33.9 days.
+- The claim check then began to reject negated dates, and claims of no change or delay whose quote does not say so. The saved answers were checked again, with no new model calls. Claims that had been accepted and were wrong are now mostly rejected, and no correct claim was lost. The figures above are from after this change. The word list was written with the wording templates in view, so it may reject more of real suppliers' claims.
 
 ### Claims and cost
 
 | Run | Messages read | Wrong | Rejected by the text check |
 |---|---|---|---|
-| Seeds 201 to 210, three trials | 11,268 | 126 (1.1%) | 0 |
-| Seeds 201 to 210, control | 3,618 | 71 (2.0%) | 0 |
-| Seeds 101 to 110, three trials | 10,413 | 136 (1.3%) | 0 |
-| Seeds 101 to 110, control | 3,384 | 61 (1.8%) | 0 |
+| Seeds 201 to 210, three trials | 11,268 | 12 (0.1%) | 114 |
+| Seeds 201 to 210, control | 3,618 | 8 (0.2%) | 63 |
+| Seeds 101 to 110, three trials | 10,413 | 25 (0.2%) | 111 |
+| Seeds 101 to 110, control | 3,384 | 10 (0.3%) | 51 |
 
 Reading the messages of 10 scenarios once cost between $0.35 and $0.39 by token count. Replaying one scenario took between 15 and 43 seconds on a laptop.
 

@@ -17,11 +17,13 @@ Each claim keeps the message, order, and part it is about, the day it was learne
 A claim is rejected when:
 
 - its quoted words are not in the message, or do not state its date or first quantity
+- the message negates the date, as in "cannot ship by June 6"
+- a claim of no change or of a possible delay quotes no words that say so, or those words are negated
 - the message gives a different year for the date
 - both parts of a split delivery have the same date, or the second comes first
 - the first quantity of a split is only a number inside a date
 
-The check cannot tell whether the model understood what a date means, so scoring against the answer key is still needed.
+The check matches words from a fixed list. A supplier who words a claim another way is rejected. It cannot tell whether the model understood what a date means, so scoring against the answer key is still needed.
 
 ## Run it
 
