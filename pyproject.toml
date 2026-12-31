@@ -8,7 +8,7 @@ packages = ["src/lineageops", "mcp_servers"]
 [project]
 name = "lineageops"
 version = "0.1.0"
-description = "Early warning for assembly line parts shortages, with cited evidence and human approval"
+description = "Early warning for parts shortages in defense manufacturing, with cited evidence and human approval (synthetic data)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

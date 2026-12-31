@@ -1,6 +1,8 @@
 # LineageOps
 
-An early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it.
+Parts shortages are a critical problem in defense manufacturing. In February 2025, the final stage of F-35 production had more than 4,000 of them, twice the historical average ([GAO-25-107632](https://files.gao.gov/reports/GAO-25-107632/index.html)).
+
+LineageOps is an early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it. It is a personal project that runs on made-up data for a commercial product.
 
 The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), [claim extraction](docs/claims.md), a [comparison with and without messages](docs/comparison.md), the [MCP servers](docs/servers.md) that hold the data, and an early preview of an [agent](docs/agent.md) that acts only with [a person's approval](docs/approval.md) are built. The [open issues](../../issues) list the rest of the plan.
 
@@ -10,7 +12,7 @@ One late part can block an assembly operation. A material manager has many open 
 
 ## Background
 
-The Government Accountability Office (GAO) reported that in February 2025 there were more than 4,000 parts shortages in the final stage of the F-35 production line, twice the historical average ([GAO-25-107632](https://files.gao.gov/reports/GAO-25-107632/index.html)). Delivery dates for the first ten Virginia-class Block V submarines slipped by an average of about three years, and late material was one of several causes ([GAO-27-109418](https://www.gao.gov/assets/gao-27-109418.pdf)).
+Shortages also affect shipbuilding. The Government Accountability Office (GAO) reported that delivery dates for the first ten Virginia-class Block V submarines had slipped by an average of about three years, and late material was one of several causes ([GAO-27-109418](https://www.gao.gov/assets/gao-27-109418.pdf)).
 
 These figures show that shortages matter. They do not show that this project solves them.
 
