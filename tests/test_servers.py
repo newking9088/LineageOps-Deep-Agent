@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from datetime import date
 from pathlib import Path
@@ -64,6 +65,15 @@ def usable(claims: dict) -> set[str]:
 
 
 ACTIONS = {"propose_alternate", "propose_expedite"}
+
+
+class VersionTests(unittest.TestCase):
+    def test_every_server_has_the_projects_version(self):
+        root = Path(__file__).parents[1]
+        with open(root / "pyproject.toml", "rb") as file:
+            version = tomllib.load(file)["project"]["version"]
+        for name, described in SERVERS.items():
+            self.assertEqual(described["version"], version, name)
 
 
 class RuleTests(unittest.TestCase):

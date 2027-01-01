@@ -3,7 +3,7 @@
   "name": "example.lineageops/messages",
   "title": "Supplier messages",
   "description": "Supplier messages for an invented assembly line, and a check of quoted claims",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "remotes": [
     {
       "type": "streamable-http",

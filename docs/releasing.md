@@ -10,7 +10,7 @@ The project uses [Semantic Versioning](https://semver.org/). The version lives i
 ## Steps
 
 1. Create a branch.
-2. Set `version` in `pyproject.toml`, then run `uv lock`.
+2. Set `version` in `pyproject.toml` and in each `mcp_servers/*/server.json`, then run `uv lock`. A test checks that they match.
 3. In `CHANGELOG.md`, move the entries under `Unreleased` into a new section, `## [X.Y.Z] - YYYY-MM-DD`.
 4. Open a pull request, and merge it when CI passes.
 5. Tag the merged commit and push the tag:

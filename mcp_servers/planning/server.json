@@ -3,7 +3,7 @@
   "name": "example.lineageops/planning",
   "title": "Planning",
   "description": "Shortages, orders, and what-if arrivals for an invented assembly line",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "remotes": [
     {
       "type": "streamable-http",
