@@ -36,13 +36,36 @@ Finding delays in vendor email is not new. Palantir [describes it for a food pro
 - It uses no military product, program, or employer data.
 - It is a personal project and speaks for no agency or company.
 
-## Set up
+## Run it
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13.
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13. The first two steps need no account, no key, and no settings file.
 
-```bash
-uv sync
-```
+1. Start the local sign-in service, the server catalog, and the three data servers. Leave them running:
+
+   ```bash
+   uv run python -m mcp_servers
+   ```
+
+2. In another terminal, print the orders to chase this week. This program signs in as itself and uses no model:
+
+   ```bash
+   uv run python examples/buyer_report.py
+   ```
+
+   ```text
+   Late for the line: overdue, or due within 7 days of 2027-04-26
+   PO-00966 from S20: 4 of LO-1161 short, needed 2027-04-14, expected 2027-05-02
+   PO-00876 from S12: 1 of LO-1146 short, needed 2027-04-15, expected 2027-05-03
+   ...
+   ```
+
+3. To ask the agent, put `OPENAI_API_KEY` in a `.env` file. Each question calls a paid API:
+
+   ```bash
+   uv run python -m lineageops.agent "What should I chase first today, and why?"
+   ```
+
+More to try: [the agent in Studio](docs/agent.md#open-it-in-langsmith-studio), [approving an action](docs/approval.md), and [the comparison with and without messages](docs/comparison.md#run-it), which runs without a key in about 90 seconds.
 
 ## Data
 
@@ -72,7 +95,3 @@ Use only public or made-up data.
 ## License
 
 [MIT](LICENSE)
-
-## References
-
-- LangChain Academy, [Deep Agents](https://academy.langchain.com/courses/foundation-introduction-to-deepagents)

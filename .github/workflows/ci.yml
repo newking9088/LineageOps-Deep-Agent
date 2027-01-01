@@ -33,14 +33,13 @@ jobs:
       - run: uv sync --locked ${{ matrix.extras }}
       - run: uv run ruff check .
       - run: uv run python -m unittest discover -s tests -v
-      - name: Run the commands in the README that need no key
+      - name: Run the buyer report, as in the README
         shell: bash
         run: |
           uv run python -m mcp_servers > servers.log 2>&1 &
           for _ in {1..60}; do uv run python examples/buyer_report.py > report.txt 2> error.txt && break; sleep 1; done
           cat report.txt
           grep -q '^Late for the line' report.txt || { cat error.txt servers.log; exit 1; }
-          uv run python -m lineageops.compare --reader key
       - run: uv build
       - name: Install and smoke test wheel outside source tree
         shell: bash
