@@ -63,6 +63,12 @@ Failed runs do not explain the whole gap. When the agents answered, they still l
 
 The 80 runs cost about $0.31.
 
+## Reading every message
+
+[Decision record 0007](decisions/0007-warn-from-messages.md) has code read every message, replan, and write the list of stops. That list is worked out without the agent's model, so it was checked without paying for one: on seeds 301 to 310, with saved readings, it matched the extraction pass's list in 40 of 40 cases. Its figures are therefore the extraction pass's: 84.8% recall, 98.2% precision, and 85.0% top-priority accuracy.
+
+A live run on development seed 101, three questions, gave the same result as the extraction pass (90.0% recall, against 63.3% for planning data). The agent has not been run live on the held-out seeds in this form, so its failure rate, cost, and explanations there are not measured.
+
 ## What this does not show
 
 - The task is a short list. The agents can also explain, quote suppliers, and propose actions, and none of that was scored.

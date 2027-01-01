@@ -22,7 +22,8 @@ from pathlib import Path
 
 from lineageops.budget import PRICE_VERSION, Budget, OverBudget
 from lineageops.claims import Claim, Unsupported
-from lineageops.extract import MODEL, SYSTEM, Extractor, matches, openai_model
+from lineageops.desk import HORIZON_DAYS
+from lineageops.extract import MODEL, SYSTEM, WORKERS, Extractor, matches, openai_model
 from lineageops.forecast import fit
 from lineageops.generate import TEMPLATES, Scenario, generate
 from lineageops.metrics import Run, lead_by_scenario, measure, threshold_for
@@ -34,8 +35,6 @@ from lineageops.replay import scores
 FALSE_ALERT_RATE = 0.15
 OTHER_RATES = (0.20, 0.25)
 STEP_DAYS = 7
-HORIZON_DAYS = 60
-WORKERS = 8
 """Model calls in flight at once."""
 
 

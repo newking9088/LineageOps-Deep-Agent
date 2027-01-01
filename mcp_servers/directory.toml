@@ -37,7 +37,7 @@ roles = ["Orders.Read.All"]
 # MCP server
 [apps.planning]
 id = "c9217431-c86b-507f-a0fd-6a50cde3fc62"
-scopes = ["list_shortages", "operation_shortages", "order_status", "what_if_arrival"]
+scopes = ["list_shortages", "operation_shortages", "order_status", "what_if_arrival", "outlook"]
 
 # MCP server
 [apps.engineering]
@@ -47,4 +47,4 @@ scopes = ["find_alternates"]
 # MCP server
 [apps.messages]
 id = "99748ac9-e974-5b39-8bab-96ae75250ec9"
-scopes = ["read_messages", "check_claim"]
+scopes = ["read_messages", "check_claim", "list_messages"]

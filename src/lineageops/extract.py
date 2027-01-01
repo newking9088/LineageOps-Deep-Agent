@@ -182,6 +182,9 @@ class Extractor:
         return claim
 
 
+WORKERS = 8
+
+
 def openai_model(model_name: str = MODEL):
     from dotenv import load_dotenv
     from langchain_openai import ChatOpenAI

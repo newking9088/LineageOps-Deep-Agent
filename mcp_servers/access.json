@@ -14,7 +14,9 @@
         "what_if_arrival",
         "find_alternates",
         "read_messages",
-        "check_claim"
+        "check_claim",
+        "list_messages",
+        "outlook"
       ],
       "alone": []
     },
@@ -26,7 +28,9 @@
         "what_if_arrival",
         "find_alternates",
         "read_messages",
-        "check_claim"
+        "check_claim",
+        "list_messages",
+        "outlook"
       ],
       "alone": []
     },
@@ -47,6 +51,8 @@
       "find_alternates",
       "read_messages",
       "check_claim",
+      "list_messages",
+      "outlook",
       "propose_alternate",
       "propose_expedite"
     ],

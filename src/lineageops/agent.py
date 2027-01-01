@@ -40,6 +40,7 @@ from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, AuditTrail, Trail
 from lineageops.budget import Budget
 from lineageops.desk import EngineeringDesk, Reader
+from lineageops.extract import MODEL, Extractor, openai_model
 from lineageops.gather import Gather
 from lineageops.grounding import Answer, CheckedAnswer
 from lineageops.guard import AllowedTools, SpendingCap
@@ -66,7 +67,6 @@ class NothingWaiting(Exception):
     """There is no paused run to return to."""
 
 
-MODEL = "gpt-6-luna"
 MAX_OUTPUT_TOKENS = 4000
 # MAX_STEPS only guards the graph, and is set high enough that the model call limit
 # is reached first.
@@ -103,12 +103,19 @@ TOOLS = {
     "propose_alternate",
     "propose_expedite",
 }
+# Called by code before the model starts. The model is not offered these.
+CODE_TOOLS = {"list_messages", "outlook"}
 
 PROMPT = """You help a material manager decide which late part to chase first.
 
 Code has already looked up the shortages, the orders behind the earliest ones, the
 supplier messages about those orders, and the approved alternates. Those results are in
 this conversation. Call a tool only for what they do not show.
+
+The `outlook` result is the plan with what every supplier message states taken into
+it. Its `may_stop` list is what may stop, and it can name stops that the shortage list
+does not show yet. When there is an `outlook` result, code writes that list into the
+answer, so give no may_stop findings. Explain its first entries instead.
 
 1. Overdue shortages block their operations now, so they come first. Otherwise the
    earliest one needed is normally the first concern. An overdue order has no date
@@ -185,10 +192,12 @@ async def build(
     model: BaseChatModel,
     budget: Budget,
     checkpointer: BaseCheckpointSaver | None = None,
+    reader: Extractor | None = None,
 ):
     """Build the agent. It gets only the tools named in `TOOLS`.
 
     `recovery` holds the actions that this person may propose. `trail` logs the run.
+    `reader` takes claims from supplier messages.
     """
     # The profile below applies to OpenAI models only. Another provider's model would
     # get Deep Agents' defaults, which the limits here do not cover.
@@ -227,7 +236,11 @@ async def build(
         response_format=ToolStrategy(Answer),
         middleware=[
             AuditTrail(trail, "planner"),
-            Gather(tools, trail),
+            Gather(
+                {n: t for n, t in found.items() if n in TOOLS | CODE_TOOLS},
+                trail,
+                reader,
+            ),
             CheckedAnswer(),
             ModelCallLimitMiddleware(run_limit=MODEL_CALLS, exit_behavior="end"),
             ToolCallLimitMiddleware(run_limit=TOOL_CALLS),
@@ -268,6 +281,11 @@ def _model() -> tuple[BaseChatModel, Budget]:
         model=MODEL, max_tokens=MAX_OUTPUT_TOKENS, timeout=60, max_retries=0
     )
     return model, budget
+
+
+def _reader(folder: Path = Path("data/extractions")) -> Extractor:
+    """Reads supplier messages. Each is paid for once and then kept."""
+    return Extractor(openai_model(), _model()[1], folder)
 
 
 @cache
@@ -317,7 +335,8 @@ async def make_graph():
     servers, claims = await _nobody()
     recovery = await _recovery(claims)
     parts = await asyncio.to_thread(_model)
-    return await build(servers, recovery, _trail(claims), *parts)
+    reader = await asyncio.to_thread(_reader)
+    return await build(servers, recovery, _trail(claims), *parts, reader=reader)
 
 
 def ask_person(request: dict) -> dict:
@@ -341,7 +360,12 @@ async def ask(question: str | None, thread: str, person: str | None = None) -> s
     # On disk, so that a waiting approval outlives this process.
     async with AsyncSqliteSaver.from_conn_string("data/threads.sqlite3") as threads:
         agent = await build(
-            servers, recovery, _trail(claims), *parts, checkpointer=threads
+            servers,
+            recovery,
+            _trail(claims),
+            *parts,
+            checkpointer=threads,
+            reader=await asyncio.to_thread(_reader),
         )
         # The person is part of the name, so nobody returns to another's thread.
         own = f"{claims['oid']}:{thread}"

@@ -1,21 +1,22 @@
 # The agent
 
-The agent is an early preview. In a [comparison](agent-comparison.md#after-the-redesign), it listed fewer coming stops than planning data alone.
+The agent is an early preview. Its list of coming stops now comes from code that [reads every supplier message](agent-comparison.md#reading-every-message).
 
 The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. If you ask it to act, it can propose a recovery action, which is recorded only [if a person approves it](approval.md).
 
 ## How it works
 
 1. Code calls the tools for you: the shortages, the earliest 10 short lines and their orders, the supplier messages about those orders, and approved alternates. It looks up only what you are allowed to see.
-2. One model reads the results and the messages. It can call the same tools for anything else, check a claim, or simulate another arrival date.
-3. Code checks the answer and writes it out.
+2. If you may read messages, code reads every one, takes [claims](claims.md) from it, and asks the planning server what stops if they are true.
+3. One model reads the results and the messages. It can call the same tools for anything else, check a claim, or simulate another arrival date.
+4. Code checks the answer and writes it out. The list of what may stop comes from step 2, not from the model.
 
 | Who | Tools |
 |---|---|
-| Code, before the model starts | `list_shortages`, `operation_shortages`, `order_status`, `read_messages`, `find_alternates` |
+| Code, before the model starts | `list_shortages`, `list_messages`, `outlook`, `operation_shortages`, `order_status`, `read_messages`, `find_alternates` |
 | The model | The same tools, `check_claim`, `what_if_arrival`, `propose_alternate`, `propose_expedite` |
 
-Dates, shortages, and effects on other units are calculated in code. `check_claim` accepts a claim only if the message's own words state its date and quantity. There are no subagents. [Decision record 0006](decisions/0006-gather-in-code.md) says why.
+Dates, shortages, and effects on other units are calculated in code. `check_claim` accepts a claim only if the message's own words state its date and quantity. There are no subagents. Decision records [0006](decisions/0006-gather-in-code.md) and [0007](decisions/0007-warn-from-messages.md) say why.
 
 ## Limits enforced in code
 
@@ -38,6 +39,8 @@ This calls a paid API. Put your OpenAI key in `.env` first.
 uv run python -m lineageops.agent "What should I chase first today, and why?"
 ```
 
+The first question about a scenario reads every message, which takes longer and costs a few cents. Readings are saved in `data/extractions`.
+
 `LINEAGEOPS_SEED` and `LINEAGEOPS_DAY` choose the scenario and the day. The defaults are 1 and 2027-04-26.
 
 By default nobody signs in, and the agent acts as the made-up material manager. To see it work with a sign-in, follow [run everything with a sign-in](servers.md#run-everything-with-a-sign-in).
@@ -57,5 +60,5 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 ## Not built yet
 
 - The check matches values. It cannot tell whether a recommendation follows from them, or catch a quantity or a date in words written into it.
-- The agent does not find stops that show only in messages about orders the planning system does not yet show as late.
+- A stop is listed only if it is certain when the claims are true. Risks short of that are not listed.
 - The comparison scores a short list of coming stops. Explanations and recommendations are not scored.

@@ -2,7 +2,8 @@
 
 The model fills in `Answer`. A finding is kept only if one tool result shows all of
 its values together. Code writes the factual lines from those values. The model's own
-words are marked as not checked.
+words are marked as not checked. When code has replanned with supplier statements, the
+list of what may stop is taken from that result, not from the model.
 """
 
 import json
@@ -174,6 +175,25 @@ def missing(evidence: list[str]) -> str:
     return "Evidence missing, because these calls failed\n" + "\n".join(lines)
 
 
+def with_outlook(answer: Answer, evidence: list[str]) -> Answer:
+    """Replace the model's list of stops with the one that code worked out."""
+    found = [json.loads(item).get("result") for item in evidence]
+    outlooks = [r for r in found if isinstance(r, dict) and "may_stop" in r]
+    if not outlooks:
+        return answer
+    stops = [
+        Finding(
+            kind="may_stop",
+            unit=x["unit"],
+            operation_id=x["operation_id"],
+            needed_on=x["needed_on"],
+        )
+        for x in outlooks[-1]["may_stop"]
+    ]
+    others = [f for f in answer.findings if f.kind != "may_stop"]
+    return answer.model_copy(update={"findings": stops + others})
+
+
 def render(answer: Answer, evidence: list[str], asked: str) -> str:
     """The checked answer as text."""
     read = [e for e in evidence if "failed" not in json.loads(e)]
@@ -252,9 +272,13 @@ class CheckedAnswer(Evidence):
                 text += f"\n\n{lost}"
         else:
             asked = " ".join(m.text for m in messages if m.type == "human")
+            answer = with_outlook(answer, state.get("evidence", []))
             text = render(answer, state.get("evidence", []), asked)
         marked = {"incomplete": problem} if problem else {}
-        return {"messages": [AIMessage(text, additional_kwargs=marked)]}
+        return {
+            "structured_response": answer,
+            "messages": [AIMessage(text, additional_kwargs=marked)],
+        }
 
     async def aafter_agent(self, state, runtime):
         return self.after_agent(state, runtime)

@@ -57,7 +57,10 @@ class AskTests(unittest.TestCase):
                 ]
             )
             budget = Budget(data / "spend.sqlite3", 1.0, evaluate.MODEL)
-            with patch.object(agent, "_model", lambda: (model, budget)):
+            with (
+                patch.object(agent, "_model", lambda: (model, budget)),
+                patch.object(agent, "_reader", lambda folder: None),
+            ):
                 found = asyncio.run(evaluate.ask_agent(path, DAY, {operation}, data))
         self.assertEqual(found["listed"], [operation])
         self.assertEqual((found["findings"], found["kept"]), (2, 1))

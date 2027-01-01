@@ -39,4 +39,8 @@ def tools(desk: MessageDesk) -> list[Callable]:
         )
         return answer(lambda: desk.check_claim(message_id, reading))
 
-    return [read_messages, check_claim]
+    def list_messages() -> dict:
+        """List every supplier message received by today, with its order."""
+        return answer(desk.all_messages)
+
+    return [read_messages, check_claim, list_messages]

@@ -4,9 +4,9 @@ Three servers stand in for business systems that different teams would own. They
 
 | Server | Port | Tools |
 |---|---|---|
-| `planning` | 8101 | `list_shortages`, `operation_shortages`, `order_status`, `what_if_arrival` |
+| `planning` | 8101 | `list_shortages`, `operation_shortages`, `order_status`, `what_if_arrival`, `outlook` |
 | `engineering` | 8102 | `find_alternates` |
-| `messages` | 8103 | `read_messages`, `check_claim` |
+| `messages` | 8103 | `read_messages`, `check_claim`, `list_messages` |
 
 ## Permissions
 
@@ -14,7 +14,7 @@ Each server checks every call itself, whatever the agent does. [`access.json`](.
 
 | Caller | Tools |
 |---|---|
-| `material-manager`, through the agent or another MCP client | All seven |
+| `material-manager`, through the agent or another MCP client | All nine |
 | `buyer`, through the agent or another MCP client | `list_shortages`, `operation_shortages`, `order_status` |
 | The buyer report, with no person | `list_shortages`, `order_status` |
 | Anyone else | None |

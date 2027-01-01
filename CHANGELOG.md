@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Changed
 
+- The agent's list of what may stop now comes from code that reads every supplier message and replans. New tools `list_messages` and `outlook` serve it, for material managers only.
 - The agent has no subagents. Code looks up the shortages, orders, messages, and alternates first, and one model reads them and explains. In the comparison it listed more coming stops than before, at lower cost, and still fewer than planning data alone.
 
 ### Added

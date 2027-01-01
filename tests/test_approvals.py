@@ -390,6 +390,7 @@ class CommandTests(Case):
             patch.object(agent, "_current", lambda *_: DESK),
             patch.object(agent, "_log", lambda: self.log),
             patch.object(agent, "_model", lambda: (model, budget)),
+            patch.object(agent, "_reader", lambda: None),
             patch("builtins.input", side_effect=answers),
             contextlib.redirect_stdout(io.StringIO()),
         ):

@@ -167,11 +167,13 @@ async def ask_agent(path: Path, day: date, window: set, data: Path) -> dict:
     """One question to the agent, on the records as they stood that day."""
     log = Audit(data / "audit.sqlite3")
     desks = await asyncio.to_thread(open_desks, path, day)
+    reader = agent._reader(data.parent / "extractions")
     built = await agent.build(
         agent.in_process(desks, "material-manager", log),
         [],
         Trail(log, "evaluation"),
         *agent._model(),
+        reader=reader,
     )
     started = time.perf_counter()
     with get_usage_metadata_callback() as used:
@@ -185,7 +187,8 @@ async def ask_agent(path: Path, day: date, window: set, data: Path) -> dict:
                 "listed": [],
                 "failed": type(error).__name__,
                 "seconds": time.perf_counter() - started,
-                "cost_usd": cost(used.usage_metadata),
+                "cost_usd": cost(used.usage_metadata)
+                + (reader.cost_usd if reader else 0.0),
             }
     answer = result.get("structured_response")
     seen = [
@@ -207,7 +210,7 @@ async def ask_agent(path: Path, day: date, window: set, data: Path) -> dict:
         "findings": len(findings),
         "kept": len(kept),
         "seconds": time.perf_counter() - started,
-        "cost_usd": cost(used.usage_metadata),
+        "cost_usd": cost(used.usage_metadata) + (reader.cost_usd if reader else 0.0),
     }
 
 

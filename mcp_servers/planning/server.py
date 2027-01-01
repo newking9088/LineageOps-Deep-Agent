@@ -2,11 +2,26 @@
 
 from collections.abc import Callable
 from datetime import date
+from typing import Literal
 
+from pydantic import BaseModel
+
+from lineageops.claims import Kind
 from lineageops.desk import PlanningDesk
 from mcp_servers.common import answer
 
 READER = PlanningDesk
+
+
+class Statement(BaseModel):
+    """What one supplier message states about its order. It carries no text."""
+
+    message_id: str
+    kind: Kind
+    date: str | None = None
+    precision: Literal["day", "week"] | None = None
+    first_date: str | None = None
+    first_quantity: int | None = None
 
 
 def tools(desk: PlanningDesk) -> list[Callable]:
@@ -42,4 +57,18 @@ def tools(desk: PlanningDesk) -> list[Callable]:
             )
         )
 
-    return [list_shortages, operation_shortages, order_status, what_if_arrival]
+    def outlook(statements: list[Statement], limit: int = 10) -> dict:
+        """Show what stops if what suppliers stated is taken into the plan.
+
+        Each statement names its message and gives no message text. Nothing is saved.
+        """
+        stated = [s.model_dump() for s in statements]
+        return answer(lambda: desk.outlook(stated, limit))
+
+    return [
+        list_shortages,
+        operation_shortages,
+        order_status,
+        what_if_arrival,
+        outlook,
+    ]

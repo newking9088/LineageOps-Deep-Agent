@@ -29,7 +29,8 @@ from lineageops.agent import (
 from lineageops.approvals import Actions, action_tools
 from lineageops.audit import Audit, Trail
 from lineageops.budget import Budget, OverBudget
-from lineageops.claims import Reading
+from lineageops.claims import Claim, Reading, Unsupported
+from lineageops.desk import NotFound
 from lineageops.domain import (
     Commitment,
     HoldRelease,
@@ -56,6 +57,9 @@ def company(records=RECORDS) -> dict:
         create(path, records)
         return open_desks(path, DAY)
 
+
+# No test may reach the paid API. A value set here wins over `.env`.
+os.environ["OPENAI_API_KEY"] = "tests-must-not-pay"
 
 COMPANY = company()
 
@@ -398,6 +402,108 @@ class InjectionTests(AgentCase):
         self.assertIn("Refused", model.sent[2][-1].text)
         self.assertEqual(model.sent[3][-1].status, "error")
         self.assertEqual({k: d.records for k, d in desks.items()}, before)
+
+
+class NewDate:
+    """A reader that takes one message to move its order far into the future."""
+
+    def __init__(self, message_id: str):
+        self.moved, self.read = message_id, []
+        self.cost_usd = 0.0
+
+    def claim(self, message, order):
+        # The real check compares these dates, so text here would break it.
+        for value in (message.known_on, order.known_on, order.contract_date):
+            assert isinstance(value, date), value
+        self.read.append(message.message_id)
+        if message.message_id != self.moved:
+            raise Unsupported("nothing stated")
+        return Claim(
+            message.message_id,
+            order.order_id,
+            order.part_number,
+            message.known_on,
+            "new_date",
+            DAY + timedelta(days=200),
+            "day",
+            None,
+            None,
+            evidence=message.text,
+        )
+
+
+class OutlookTests(unittest.TestCase):
+    """Code replans with what suppliers wrote, before the model's first turn."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.log = Audit(self.folder / "audit.sqlite3")
+
+    def run_agent(self, reader, person="material-manager"):
+        # The model retypes one stop wrongly, which code does not rely on.
+        wrong = {"kind": "may_stop", "unit": 999, "operation_id": "OP-fan-1"}
+        model = Scripted(replies=[final("Chase it.", wrong)])
+        desks = COMPANY
+
+        async def run():
+            agent = await build(
+                in_process(desks, person, self.log),
+                [],
+                Trail(self.log, "person"),
+                model,
+                Budget(self.folder / "spend.sqlite3", 1.0, "gpt-6-luna"),
+                reader=reader,
+            )
+            return await agent.ainvoke({"messages": [("user", "What may stop?")]})
+
+        self.result = asyncio.run(run())
+        return model, desks
+
+    def test_a_date_that_only_a_message_gives_reaches_the_model(self):
+        desks = COMPANY
+        planning, messages = desks["planning"], desks["messages"]
+        before = planning.outlook([])
+        # Several later operations rely on this message's order.
+        message = messages.messages["MSG-00169"]
+        reader = NewDate(message.message_id)
+        model, _ = self.run_agent(reader)
+
+        replanned = next(
+            m for m in model.sent[0] if getattr(m, "name", "") == "outlook"
+        )
+        found = json.loads(replanned.text)
+        self.assertGreater(found["total"], before["total"])
+        self.assertEqual(found["statements_used"], 1)
+        self.assertNotIn(message.text, replanned.text)
+        # The answer lists what code worked out, not what the model typed.
+        listed = [
+            (f.unit, f.operation_id)
+            for f in self.result["structured_response"].findings
+        ]
+        self.assertEqual(
+            listed, [(x["unit"], x["operation_id"]) for x in found["may_stop"]]
+        )
+        self.assertNotIn("unit 999", self.result["messages"][-1].text)
+        self.assertEqual(len(reader.read), len(messages.records.messages))
+        self.assertNotIn("outlook", model.offered[0])
+        self.assertNotIn("list_messages", model.offered[0])
+        # The list of all messages is not sent to the model.
+        self.assertNotIn(
+            "list_messages", [getattr(m, "name", "") for m in model.sent[0]]
+        )
+
+    def test_a_person_who_may_not_read_messages_has_none_read(self):
+        reader = NewDate("")
+        model, _ = self.run_agent(reader, person="buyer")
+        self.assertEqual(reader.read, [])
+        self.assertNotIn("outlook", [getattr(m, "name", "") for m in model.sent[0]])
+
+    def test_a_statement_about_no_known_message_is_refused(self):
+        planning = COMPANY["planning"]
+        with self.assertRaisesRegex(NotFound, "no message"):
+            planning.outlook([{"message_id": "MSG-99999", "kind": "new_date"}])
 
 
 class DeskTests(unittest.TestCase):

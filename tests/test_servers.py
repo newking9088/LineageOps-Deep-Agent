@@ -29,9 +29,10 @@ OWN_TOOLS = {
         "operation_shortages",
         "order_status",
         "what_if_arrival",
+        "outlook",
     },
     "engineering": {"find_alternates"},
-    "messages": {"read_messages", "check_claim"},
+    "messages": {"read_messages", "check_claim", "list_messages"},
 }
 # Valid arguments, so that a refusal can only come from the permission check.
 ORDER = {"order_id": DESKS["planning"].records.orders[0].order_id}
