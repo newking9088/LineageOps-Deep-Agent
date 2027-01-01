@@ -2,9 +2,11 @@ import json
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 from fastmcp import Client
@@ -25,6 +27,26 @@ from tests.test_approvals import (
 )
 
 ORDER = COMPANY["messages"].records.messages[0].order_id
+
+
+class TurnTests(unittest.TestCase):
+    def test_writers_in_one_process_wait_their_turn(self):
+        def hasty(log):
+            # No patience for a busy file, so any overlap between writers fails.
+            return sqlite3.connect(log.path, timeout=0)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(Audit, "_open", hasty),
+        ):
+            log = Audit(Path(folder) / "audit.sqlite3")
+            with ThreadPoolExecutor(8) as pool:
+                writes = (
+                    pool.submit(log.write, source="x", event="tool") for _ in range(200)
+                )
+                for write in list(writes):
+                    write.result()
+            self.assertEqual(len(log.events()), 200)
 
 
 class LogTests(AgentCase):

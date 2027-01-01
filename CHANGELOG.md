@@ -38,6 +38,7 @@ Stand-in business systems, approval, and an audit log, on invented data. The age
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
 - Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.
 - A run has limits on model calls, tool calls, and time.
+- Many tool calls at once no longer fail a run because the audit log is busy.
 
 ## [0.1.0] - 2026-12-31
 

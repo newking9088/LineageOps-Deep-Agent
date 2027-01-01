@@ -9,6 +9,7 @@ import asyncio
 import json
 import sqlite3
 import sys
+import threading
 import time
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -42,6 +43,11 @@ MOST = 20_000
 
 CALL: ContextVar[dict] = ContextVar("lineageops_call", default={})
 """The run and call ID of the tool call being made, to send to the server."""
+
+
+TURN = threading.Lock()
+"""Writers in this process take turns. SQLite's own waiting is by polling, so with
+many writers and a slow disk, one can wait past its timeout and fail the run."""
 
 
 def milliseconds(started: float) -> int:
@@ -105,7 +111,7 @@ class Audit:
             outcome,
             as_json(details),
         )
-        with closing(self._open()) as db, db:
+        with TURN, closing(self._open()) as db, db:
             marks = ", ".join("?" * len(COLUMNS))
             db.execute(
                 f"INSERT INTO events ({', '.join(COLUMNS)}) VALUES ({marks})", row
