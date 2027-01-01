@@ -4,6 +4,10 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ## [Unreleased]
 
+### Changed
+
+- The agent has no subagents. Code looks up the shortages, orders, messages, and alternates first, and one model reads them and explains. This has not been measured with a live model.
+
 ### Added
 
 - A comparison of planning data, one extraction pass, one agent, and the planner with subagents, with failures, cost, and latency. Neither agent did better than planning data alone. See [the results](docs/agent-comparison.md).
@@ -28,7 +32,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 - Operations that are already blocked are listed as overdue, ahead of upcoming shortages. Their orders can be proposed for expediting.
 - Orders that are overdue are flagged, with the on-time operations that rely on them.
 - Stock committed by an approved action is no longer offered as spare, and covered shortages and orders are marked.
-- A run has limits on model calls, tool calls, delegations, and time that cover the subagents too.
+- A run has limits on model calls, tool calls, and time.
 
 ## [0.1.0] - 2026-12-31
 

@@ -1,4 +1,4 @@
-"""Compare the four approaches on one task, and report what each missed.
+"""Compare the agent with the two baselines on one task, and report what each missed.
 
 On sampled days, each approach lists up to `LISTED` operations that it expects to
 stop for lack of material. The method is in docs/decisions/0005-agent-comparison.md.
@@ -44,7 +44,7 @@ SIGNAL = 0.7
 DEV_SEEDS = range(101, 111)
 HOLDOUT_SEEDS = range(301, 311)
 BASELINES = ("planning data", "extraction and planning")
-AGENTS = ("one agent", "planner with subagents")
+AGENTS = ("gathering agent",)
 QUESTION = (
     f"Which operations will be stopped by missing material? List up to {LISTED} "
     "operations that need their parts after today and within the next "
@@ -163,10 +163,8 @@ def cost(usage: dict) -> float:
     )
 
 
-async def ask_agent(
-    approach: str, path: Path, day: date, window: set, data: Path
-) -> dict:
-    """One question to one agent, on the records as they stood that day."""
+async def ask_agent(path: Path, day: date, window: set, data: Path) -> dict:
+    """One question to the agent, on the records as they stood that day."""
     log = Audit(data / "audit.sqlite3")
     desks = await asyncio.to_thread(open_desks, path, day)
     built = await agent.build(
@@ -174,7 +172,6 @@ async def ask_agent(
         [],
         Trail(log, "evaluation"),
         *agent._model(),
-        delegate=approach == "planner with subagents",
     )
     started = time.perf_counter()
     with get_usage_metadata_callback() as used:
@@ -261,7 +258,7 @@ async def run(args, thresholds: dict, budget: Budget) -> None:
             return
         async with gate:
             found = await ask_agent(
-                approach, path, day, windows[seed, day], args.data / "agent-eval"
+                path, day, windows[seed, day], args.data / "agent-eval"
             )
             keep(target, Listing(approach, seed, day.isoformat(), trial, **found))
             print(

@@ -1,8 +1,8 @@
-"""Check the planner's answer against what the tools returned, and write it out.
+"""Check the agent's answer against what the tools returned, and write it out.
 
-The planner fills in `Answer`. A finding is kept only if one tool result, from any
-agent in the run, shows all of its values together. Code writes the factual lines
-from those values. The model's own words are marked as not checked.
+The model fills in `Answer`. A finding is kept only if one tool result shows all of
+its values together. Code writes the factual lines from those values. The model's own
+words are marked as not checked.
 """
 
 import json
@@ -65,7 +65,7 @@ IDS = re.compile(r"\b(?:PO|LO|MSG)-\d+\b|\bOP-[a-z]+-\d+\b|\b\d{4}-\d{2}-\d{2}\b
 
 
 def merge(old: list[str] | None, new: list[str]) -> list[str]:
-    """Keep each result once. A subagent hands back the list that it was given."""
+    """Keep each result once. Every model call sees the earlier ones again."""
     return list(dict.fromkeys([*(old or []), *new]))
 
 
@@ -74,7 +74,7 @@ class EvidenceState(AgentState):
 
 
 def results(messages: list) -> list[str]:
-    """What the tools returned, leaving out failed calls and other agents' words."""
+    """What the tools returned, with each failed call marked."""
     asked = {
         call["id"]: call["args"]
         for message in messages
@@ -89,9 +89,6 @@ def results(messages: list) -> list[str]:
         named = {k: v for k, v in args.items() if k in NAMING}
         if message.status == "error":
             found.append(json.dumps({"failed": message.name, **named}, sort_keys=True))
-            continue
-        # A subagent's words are not evidence. Its own tool results arrive apart.
-        if message.name == "task":
             continue
         try:
             result = json.loads(message.text)
@@ -216,7 +213,7 @@ def render(answer: Answer, evidence: list[str], asked: str) -> str:
 
 
 class Evidence(AgentMiddleware):
-    """Keep what one agent's tools returned."""
+    """Keep what the tools returned."""
 
     state_schema = EvidenceState
 
@@ -229,7 +226,7 @@ class Evidence(AgentMiddleware):
 
 
 class CheckedAnswer(Evidence):
-    """End the planner's run with an answer that code checked and wrote."""
+    """End the run with an answer that code checked and wrote."""
 
     def before_agent(self, state, runtime):
         # An earlier question in this thread must not answer this one.

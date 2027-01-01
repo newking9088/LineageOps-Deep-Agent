@@ -61,4 +61,6 @@ uv run python -m lineageops.evaluate --freeze
 uv run python -m lineageops.evaluate --days 4
 ```
 
+The command now runs the current agent, which has no subagents ([decision record 0006](decisions/0006-gather-in-code.md)). The two agents measured above are in commit `4e28ecc`.
+
 `LINEAGEOPS_BUDGET_USD` caps total spending. Results are kept in `data/agent-eval/`, which Git ignores.

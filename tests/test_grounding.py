@@ -85,7 +85,7 @@ class GroundingTests(unittest.TestCase):
         text = answer(recommendation="Chase PO-1 and PO-77 before 2027-08-01.")
         self.assertIn("in no tool result: PO-77, 2027-08-01", text)
 
-    def test_a_subagents_copy_of_the_evidence_is_not_counted_twice(self):
+    def test_evidence_seen_again_is_not_counted_twice(self):
         self.assertEqual(merge(["a"], ["a", "b"]), ["a", "b"])
 
 

@@ -72,5 +72,5 @@ Effort is not estimated yet. Each release depends on the one before it.
 | Forecast | Receipt date with a range, and a fallback for suppliers with little history |
 | Claim extraction | Source text, part and order, time, quantity, what the date means, uncertainty |
 | MCP servers | Stand-ins for planning, engineering, and supplier messages |
-| Agents | A [LangChain Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) planner with subagents, each limited to the tools it needs |
+| Agents | A [LangChain Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) planner with subagents, each limited to the tools it needs. [Decision record 0006](decisions/0006-gather-in-code.md) later dropped the subagents |
 | Approval | Bound to the exact action and data version, rechecked before the write |

@@ -247,7 +247,7 @@ class SpanHandler(BaseCallbackHandler):
 
 
 class AgentSpans(SpanHandler):
-    """Spans for a whole agent run: the planner, its subagents, tools, and models.
+    """Spans for a whole agent run: its tools and model calls.
 
     Only names, IDs, counts, and error types are recorded, never text.
     """
@@ -303,17 +303,13 @@ class AgentSpans(SpanHandler):
         tool_call_id=None,
         **kwargs,
     ):
-        """Start a span for a tool call. A task is a subagent's run."""
+        """Start a span for a tool call."""
         self._parents[run_id] = parent_run_id
         tool = (serialized or {}).get("name", "unknown")
         attributes = {"gen_ai.tool.name": tool}
         if tool_call_id:
             attributes["gen_ai.tool.call.id"] = tool_call_id
-        name = f"execute_tool {tool}"
-        agent = (inputs or {}).get("subagent_type")
-        if tool == "task" and agent in ("supplier-evidence", "engineering"):
-            name = f"invoke_agent {agent}"
-        self._start(name, run_id, parent_run_id, attributes)
+        self._start(f"execute_tool {tool}", run_id, parent_run_id, attributes)
 
     def on_tool_end(self, output, *, run_id, **kwargs):
         """End a tool span. A tool can fail and still return a message."""

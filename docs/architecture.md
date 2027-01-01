@@ -58,7 +58,7 @@ So a buyer who uses the agent cannot read supplier messages, although the agent 
 
 The agent never sends a person's sign-in to a server. It exchanges it for a token that works on one server only, through the [on-behalf-of flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow). [How the servers work](servers.md) has the details.
 
-The servers see the agent as one program. They cannot tell the planner from its subagents, so limits on each subagent are the agent's own.
+The servers see the agent as one program. Which tools the model may call is the agent's own limit.
 
 ## When a change takes effect
 

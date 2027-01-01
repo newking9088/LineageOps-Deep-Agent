@@ -14,7 +14,7 @@ from mcp.shared.exceptions import MCPError
 
 from lineageops.audit import MOST, Audit, digest, line
 from mcp_servers.common import serve
-from tests.test_agent import COMPANY, AgentCase, call, delegate, final
+from tests.test_agent import COMPANY, AgentCase, call, final
 from tests.test_approvals import (
     APPROVE,
     MANAGER,
@@ -76,45 +76,35 @@ class AgentLogTests(AgentCase):
     def test_a_run_can_be_followed_from_question_to_answer(self):
         first = AIMessage(
             "",
-            tool_calls=delegate("supplier-evidence").tool_calls,
+            tool_calls=call("read_messages", order_id=ORDER).tool_calls,
             response_metadata={"model_name": "gpt-6-luna-2026-12-01"},
         )
-        self.run_agent(
-            [
-                first,
-                call("read_messages", order_id=ORDER),
-                AIMessage("They said it is late."),
-                final("Chase it."),
-            ]
-        )
+        self.run_agent([first, final("Chase it.")])
         found = self.log.events()
+        steps = [(e["source"], e["event"], e["name"]) for e in found]
+        # Code's own lookups are logged by both sides, before the first model call.
+        before = steps[: steps.index(("planner", "model", "Scripted"))]
+        self.assertEqual(before[0], ("planner", "question", ""))
+        for who in ("planner", "planning server"):
+            self.assertIn((who, "tool", "list_shortages"), before)
         self.assertEqual(
-            [(e["source"], e["event"], e["name"], e["outcome"]) for e in found],
+            steps[len(before) :],
             [
-                ("planner", "question", "", ""),
-                ("planner", "model", "Scripted", "ok"),
-                ("supplier-evidence", "question", "", ""),
-                ("supplier-evidence", "model", "Scripted", "ok"),
-                ("messages server", "tool", "read_messages", "ok"),
-                ("supplier-evidence", "tool", "read_messages", "ok"),
-                ("supplier-evidence", "model", "Scripted", "ok"),
-                ("supplier-evidence", "answer", "", "ok"),
-                ("planner", "tool", "task", "ok"),
-                ("planner", "model", "Scripted", "ok"),
-                ("planner", "answer", "", "ok"),
+                ("planner", "model", "Scripted"),
+                ("messages server", "tool", "read_messages"),
+                ("planner", "tool", "read_messages"),
+                ("planner", "model", "Scripted"),
+                ("planner", "answer", ""),
             ],
         )
         self.assertEqual(found[0]["inputs"], "What should I chase?")
-        self.assertEqual(found[1]["details"]["model_version"], "gpt-6-luna-2026-12-01")
-        self.assertEqual(found[3]["details"]["model_version"], "not reported")
-        self.assertEqual(found[4]["inputs"], {"order_id": ORDER})
-        self.assertEqual(
-            found[4]["details"]["data_version"], COMPANY["messages"].version
-        )
+        model, server = found[len(before)], found[len(before) + 1]
+        self.assertEqual(model["details"]["model_version"], "gpt-6-luna-2026-12-01")
+        self.assertEqual(server["inputs"], {"order_id": ORDER})
+        self.assertEqual(server["details"]["data_version"], COMPANY["messages"].version)
         self.assertIn("Chase it.", found[-1]["details"]["text"])
         self.assertIn("No finding could be checked", line(found[-1]))
-        self.assertIn("task", line(found[1]))
-        self.assertIn(ORDER, line(found[4]))
+        self.assertIn(ORDER, line(server))
         self.assertEqual({e["caller"] for e in found}, {"tenant/person", WHO})
 
     def test_both_sides_of_a_call_carry_the_run_the_call_and_the_time(self):
@@ -124,12 +114,12 @@ class AgentLogTests(AgentCase):
         found = self.log.events()
         tools = [e for e in found if e["event"] == "tool"]
         for thread in ("one", "two"):
-            ours, theirs = sorted(
-                (e for e in tools if e["run"] == thread), key=lambda e: e["source"]
-            )
-            self.assertEqual(theirs["source"], "planning server")
-            self.assertEqual(ours["details"]["call"], theirs["details"]["call"])
-            for event in (ours, theirs):
+            mine = [e for e in tools if e["run"] == thread]
+            ours = {e["details"]["call"] for e in mine if e["source"] == "planner"}
+            theirs = {e["details"]["call"] for e in mine if e["source"] != "planner"}
+            self.assertTrue(ours)
+            self.assertEqual(ours, theirs)
+            for event in mine:
                 self.assertGreaterEqual(event["details"]["duration_ms"], 0)
         model = next(e for e in found if e["event"] == "model")
         self.assertEqual(model["details"]["attempts"], 1)
@@ -147,6 +137,8 @@ class AgentLogTests(AgentCase):
             for e in self.log.events()
             if e["event"] in ("tool", "answer")
         ]
+        # Code's own lookups come first. These are what the model asked for.
+        found = found[found.index(("planner", "mark_received", "error")) :]
         self.assertEqual(
             found,
             [

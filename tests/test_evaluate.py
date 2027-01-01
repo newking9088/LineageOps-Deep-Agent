@@ -8,7 +8,7 @@ from unittest.mock import patch
 from lineageops import agent, evaluate
 from lineageops.budget import Budget
 from mcp_servers.database import create
-from tests.test_agent import DAY, RECORDS, TOOLS, Scripted, call, final
+from tests.test_agent import DAY, RECORDS, Scripted, call, final
 
 STOPS = {1: {(1, "A"): date(2027, 5, 10), (2, "A"): date(2027, 5, 20)}}
 
@@ -36,8 +36,8 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(evaluate.ranked(scored, 0.5), [(1, "A"), (1, "B")])
 
 
-class SingleAgentTests(unittest.TestCase):
-    def test_one_agent_has_every_read_tool_and_lists_checked_findings(self):
+class AskTests(unittest.TestCase):
+    def test_the_agent_lists_only_checked_findings(self):
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder)
             path = data / "records.sqlite3"
@@ -58,14 +58,9 @@ class SingleAgentTests(unittest.TestCase):
             )
             budget = Budget(data / "spend.sqlite3", 1.0, evaluate.MODEL)
             with patch.object(agent, "_model", lambda: (model, budget)):
-                found = asyncio.run(
-                    evaluate.ask_agent("one agent", path, DAY, {operation}, data)
-                )
+                found = asyncio.run(evaluate.ask_agent(path, DAY, {operation}, data))
         self.assertEqual(found["listed"], [operation])
         self.assertEqual((found["findings"], found["kept"]), (2, 1))
-        every = set().union(*TOOLS.values()) - {"task"}
-        offered = model.offered[0] - {"Answer"}
-        self.assertEqual(offered, every - {"propose_alternate", "propose_expedite"})
 
 
 if __name__ == "__main__":

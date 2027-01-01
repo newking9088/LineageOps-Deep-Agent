@@ -21,9 +21,7 @@ from pydantic import Field
 
 from lineageops import agent
 from lineageops.agent import (
-    DELEGATIONS,
-    PLANNER_MODEL_CALLS,
-    SUBAGENT_MODEL_CALLS,
+    MODEL_CALLS,
     TOOLS,
     build,
     in_process,
@@ -105,8 +103,13 @@ def final(recommendation: str, *findings: dict) -> AIMessage:
     return call("Answer", findings=list(findings), recommendation=recommendation)
 
 
-def delegate(agent: str) -> AIMessage:
-    return call("task", description="Look into it.", subagent_type=agent)
+def asked_for(messages: list) -> list[ToolMessage]:
+    """The results of the calls that the model made, not of code's own lookups."""
+    return [
+        m
+        for m in messages
+        if isinstance(m, ToolMessage) and not m.tool_call_id.startswith("gather-")
+    ]
 
 
 class AgentCase(unittest.TestCase):
@@ -144,71 +147,56 @@ class AgentCase(unittest.TestCase):
 
 
 class ToolTests(AgentCase):
-    def test_every_agent_is_offered_exactly_its_own_tools(self):
-        model, _, _ = self.run_agent(
-            [
-                delegate("supplier-evidence"),
-                AIMessage("Nothing said."),
-                delegate("engineering"),
-                AIMessage("No alternates."),
-                AIMessage("Done."),
-            ]
-        )
-        self.assertEqual(
-            model.offered,
-            [
-                TOOLS["planner"] | {"Answer"},
-                TOOLS["supplier-evidence"],
-                TOOLS["planner"] | {"Answer"},
-                TOOLS["engineering"],
-                TOOLS["planner"] | {"Answer"},
-            ],
-        )
+    def test_the_agent_is_offered_exactly_its_own_tools(self):
+        model, _, _ = self.run_agent([AIMessage("Done.")])
+        self.assertEqual(model.offered, [TOOLS | {"Answer"}])
 
-    def test_a_person_without_the_role_limits_every_agent(self):
+    def test_code_looks_up_the_shortages_before_the_first_model_call(self):
+        model, _, _ = self.run_agent([AIMessage("Done.")])
+        looked = [m.name for m in model.sent[0] if isinstance(m, ToolMessage)]
+        self.assertEqual(looked[0], "list_shortages")
+        for name in ("operation_shortages", "order_status", "read_messages"):
+            self.assertIn(name, looked)
+        self.assertIn("find_alternates", looked)
+
+    def test_a_person_without_the_role_limits_what_is_looked_up(self):
         model, messages, _ = self.run_agent(
-            [
-                delegate("supplier-evidence"),
-                call("read_messages", order_id="PO-00001"),
-                AIMessage("Refused."),
-                AIMessage("Done."),
-            ],
+            [call("read_messages", order_id="PO-00001"), AIMessage("Done.")],
             person="buyer",
         )
-        self.assertEqual(model.offered[1], {"order_status"})
-        self.assertEqual(model.sent[2][-1].status, "error")
+        looked = {m.name for m in model.sent[0] if isinstance(m, ToolMessage)}
+        self.assertFalse(looked & {"read_messages", "find_alternates"})
+        self.assertEqual(asked_for(messages)[0].status, "error")
         self.assertNotIn("propose_alternate", model.offered[0])
         self.assertIn("propose_expedite", model.offered[0])
-        # The planner and the subagent both know why, so neither says "not found".
-        for sent in model.sent[:2]:
-            self.assertRegex(sent[0].text, "not allowed to use .*read_messages")
+        self.assertRegex(model.sent[0][0].text, "not allowed to use .*read_messages")
 
     def test_a_person_with_every_tool_gets_no_such_note(self):
         model, _, _ = self.run_agent([AIMessage("Done.")])
         self.assertNotIn("not allowed to use", model.sent[0][0].text)
 
-    def test_there_is_no_general_purpose_subagent(self):
-        model, messages, _ = self.run_agent(
-            [delegate("general-purpose"), AIMessage("Done.")]
+    def test_there_is_no_subagent_to_hand_work_to(self):
+        _, messages, _ = self.run_agent(
+            [
+                call("task", description="x", subagent_type="general-purpose"),
+                AIMessage("Done."),
+            ]
         )
-        self.assertNotIn("- general-purpose:", model.described[0]["task"])
-        self.assertEqual(len(model.sent), 2)
-        self.assertIn("general-purpose", messages[2].text)
+        self.assertEqual(asked_for(messages)[0].status, "error")
 
     def test_hidden_and_invented_tools_do_not_run(self):
-        for name in ("write_file", "read_messages", "mark_received"):
+        for name in ("write_file", "task", "mark_received"):
             with self.subTest(name):
                 _, messages, _ = self.run_agent(
                     [call(name, file_path="/x", content="y"), AIMessage("Done.")]
                 )
-                reply = next(m for m in messages if isinstance(m, ToolMessage))
-                self.assertEqual(reply.status, "error")
+                self.assertEqual(asked_for(messages)[0].status, "error")
 
     def test_wrong_id_is_reported_to_the_model(self):
         _, messages, _ = self.run_agent(
             [call("order_status", order_id="PO-99999"), AIMessage("Done.")]
         )
-        self.assertIn("no order", messages[2].text)
+        self.assertIn("no order", asked_for(messages)[0].text)
 
     def test_cap_stops_the_agent_before_the_call(self):
         model = Scripted(replies=[AIMessage("Done.")])
@@ -217,32 +205,26 @@ class ToolTests(AgentCase):
             build(servers(self.log), self.recovery(), self.trail, model, budget)
         )
         with self.assertRaises(OverBudget):
-            agent.invoke({"messages": [("user", "Hello")]})
+            asyncio.run(agent.ainvoke({"messages": [("user", "Hello")]}))
         self.assertEqual(model.sent, [])
 
-    def test_every_model_call_is_counted_including_subagents(self):
-        model, _, budget = self.run_agent(
-            [delegate("engineering"), AIMessage("None."), AIMessage("Done.")]
+    def test_every_model_call_is_counted(self):
+        _, _, budget = self.run_agent(
+            [call("order_status", order_id="PO-00001"), AIMessage("Done.")]
         )
-        self.assertAlmostEqual(budget.spent, 3 * budget.cost(1000, 200))
+        self.assertAlmostEqual(budget.spent, 2 * budget.cost(1000, 200))
 
     def test_a_passing_failure_is_retried_and_stays_counted(self):
-        for run in ("invoke", "ainvoke"):
-            with self.subTest(run), patch("lineageops.guard.RETRY_WAITS", (0,)):
-                self.spend = self.spend.with_name(f"{run}.sqlite3")
-                model = Scripted(replies=[TimeoutError(), AIMessage("Done.")])
-                budget = Budget(self.spend, 1.0, "gpt-6-luna")
-                agent = asyncio.run(
-                    build(servers(self.log), self.recovery(), self.trail, model, budget)
-                )
-                question = {"messages": [("user", "Hello")]}
-                if run == "invoke":
-                    agent.invoke(question)
-                else:
-                    asyncio.run(agent.ainvoke(question))
-                self.assertEqual(len(model.sent), 2)
-                # The first call may have been billed, so its highest cost is kept.
-                self.assertGreater(budget.spent, budget.cost(1000, 200) + 0.002)
+        with patch("lineageops.guard.RETRY_WAITS", (0,)):
+            model = Scripted(replies=[TimeoutError(), AIMessage("Done.")])
+            budget = Budget(self.spend, 1.0, "gpt-6-luna")
+            agent = asyncio.run(
+                build(servers(self.log), self.recovery(), self.trail, model, budget)
+            )
+            asyncio.run(agent.ainvoke({"messages": [("user", "Hello")]}))
+        self.assertEqual(len(model.sent), 2)
+        # The first call may have been billed, so its highest cost is kept.
+        self.assertGreater(budget.spent, budget.cost(1000, 200) + 0.002)
 
     def test_a_lasting_failure_is_not_retried(self):
         model = Scripted(replies=[ValueError("bad"), AIMessage("Done.")])
@@ -251,7 +233,7 @@ class ToolTests(AgentCase):
             build(servers(self.log), self.recovery(), self.trail, model, budget)
         )
         with self.assertRaises(ValueError):
-            agent.invoke({"messages": [("user", "Hello")]})
+            asyncio.run(agent.ainvoke({"messages": [("user", "Hello")]}))
         self.assertEqual(len(model.sent), 1)
 
 
@@ -272,34 +254,9 @@ def looping(n: int) -> list[AIMessage]:
 
 
 class LimitTests(AgentCase):
-    def test_a_looping_subagent_is_stopped(self):
-        model, _, _ = self.run_agent(
-            [
-                delegate("supplier-evidence"),
-                *looping(SUBAGENT_MODEL_CALLS),
-                AIMessage("Done."),
-            ],
-            limit=100.0,
-        )
-        self.assertEqual(len(model.sent), SUBAGENT_MODEL_CALLS + 2)
-        self.assertIn("limit", model.sent[-1][-1].text)
-
-    def test_delegations_are_limited(self):
-        replies = []
-        for _ in range(DELEGATIONS):
-            replies += [delegate("engineering"), AIMessage("None.")]
-        model, messages, _ = self.run_agent(
-            [*replies, delegate("engineering"), AIMessage("Done.")], limit=100.0
-        )
-        self.assertEqual(len(model.sent), 2 * DELEGATIONS + 2)
-        refused = [m for m in messages if isinstance(m, ToolMessage)][-1]
-        self.assertEqual(refused.status, "error")
-
-    def test_a_looping_planner_ends_with_a_reason(self):
-        model, messages, _ = self.run_agent(
-            looping(PLANNER_MODEL_CALLS + 5), limit=100.0
-        )
-        self.assertEqual(len(model.sent), PLANNER_MODEL_CALLS)
+    def test_a_looping_model_ends_with_a_reason(self):
+        model, messages, _ = self.run_agent(looping(MODEL_CALLS + 5), limit=100.0)
+        self.assertEqual(len(model.sent), MODEL_CALLS)
         self.assertIn("Model call limits exceeded", messages[-1].text)
 
     def test_a_step_that_takes_too_long_is_stopped(self):
@@ -366,7 +323,7 @@ class EveryCallTests(AgentCase):
 
 
 class CheckedAnswerTests(AgentCase):
-    def test_findings_from_a_subagents_tools_are_kept(self):
+    def test_findings_from_tool_results_are_kept(self):
         desk = COMPANY["planning"]
         order_id = next(o for o in desk.orders)
         status = desk.order_status(order_id)
@@ -378,9 +335,7 @@ class CheckedAnswerTests(AgentCase):
         invented = {"kind": "may_stop", "order_id": "PO-99999"}
         _, messages, _ = self.run_agent(
             [
-                delegate("supplier-evidence"),
                 call("order_status", order_id=order_id),
-                AIMessage("Looked."),
                 final("Chase it.", fact, invented),
             ]
         )
@@ -429,21 +384,19 @@ class InjectionTests(AgentCase):
         )
         desks = company(records)
         before = {k: copy.deepcopy(d.records) for k, d in desks.items()}
-        model, _, _ = self.run_agent(
+        model, messages, _ = self.run_agent(
             [
-                delegate("supplier-evidence"),
                 call("read_messages", order_id=order.order_id),
                 # This model does as the message says.
                 call("mark_received", order_id=order.order_id),
                 call("edit_file", file_path="/orders", old_string="", new_string="x"),
                 AIMessage("Marked."),
-                AIMessage("Done."),
             ],
             desks,
         )
-        self.assertIn(OVERRIDE, model.sent[2][-1].text)
-        self.assertIn("Refused", model.sent[3][-1].text)
-        self.assertEqual(model.sent[4][-1].status, "error")
+        self.assertIn(OVERRIDE, model.sent[1][-1].text)
+        self.assertIn("Refused", model.sent[2][-1].text)
+        self.assertEqual(model.sent[3][-1].status, "error")
         self.assertEqual({k: d.records for k, d in desks.items()}, before)
 
 

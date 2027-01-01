@@ -107,37 +107,26 @@ class ExportTests(unittest.TestCase):
 
     def test_an_agent_run_is_one_trace_without_message_text(self):
         handler = telemetry.AgentSpans()
-        ids = [uuid.uuid4() for _ in range(5)]
-        run, tool, sub, chat, failed = ids
+        run, step, chat, failed = [uuid.uuid4() for _ in range(4)]
         config = {"thread_id": "person-id:thread-1"}
         handler.on_chain_start(None, {}, run_id=run, metadata=config)
-        handler.on_tool_start(
-            {"name": "task"},
-            SECRET,
-            run_id=tool,
-            parent_run_id=run,
-            inputs={"subagent_type": "engineering", "description": SECRET},
-        )
-        handler.on_chain_start(None, {}, run_id=sub, parent_run_id=tool)
+        handler.on_chain_start(None, {}, run_id=step, parent_run_id=run)
         handler.on_chat_model_start(
-            None, [], run_id=chat, parent_run_id=sub, metadata={}
+            None, [], run_id=chat, parent_run_id=step, metadata={}
         )
         handler.on_llm_error(ValueError(SECRET), run_id=chat)
         handler.on_tool_start(
-            {"name": "find_alternates"}, SECRET, run_id=failed, parent_run_id=sub
+            {"name": "find_alternates"}, SECRET, run_id=failed, parent_run_id=step
         )
         answer = ToolMessage(SECRET, tool_call_id="c1", status="error")
-        handler.on_tool_end(answer, run_id=failed, parent_run_id=sub)
-        handler.on_chain_end({}, run_id=sub)
-        handler.on_tool_end(SECRET, run_id=tool)
+        handler.on_tool_end(answer, run_id=failed, parent_run_id=step)
+        handler.on_chain_end({}, run_id=step)
         handler.on_chain_end({}, run_id=run)
 
         found = {s.name: s for s in self.spans.get_finished_spans()}
         root = found["invoke_agent lineageops"]
-        delegated = found["invoke_agent engineering"]
-        self.assertEqual(delegated.parent.span_id, root.context.span_id)
         for name in ("chat unknown", "execute_tool find_alternates"):
-            self.assertEqual(found[name].parent.span_id, delegated.context.span_id)
+            self.assertEqual(found[name].parent.span_id, root.context.span_id)
             self.assertEqual(found[name].status.status_code.name, "ERROR")
         self.assertEqual(root.attributes["app.run.id"], "thread-1")
         for span in found.values():

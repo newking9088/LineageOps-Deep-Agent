@@ -14,11 +14,11 @@ This shows the newest 50 events. Use `--last 200` for more, `--run <thread>` for
 
 | Event | Written by | Holds |
 |---|---|---|
-| `question` | The agent, and each subagent when it gets a task | The full text and the project's version |
-| `model` | The agent and each subagent | The model asked for, the version that the provider reports, token counts, which tools the model called, the time taken, and the number of attempts |
-| `tool` | The agent or subagent that called it | The tool, its inputs, `ok`, `error`, or `waiting for a person`, the call ID, and the time taken |
+| `question` | The agent | The full text and the project's version |
+| `model` | The agent | The model asked for, the version that the provider reports, token counts, which tools the model called, the time taken, and the number of attempts |
+| `tool` | The agent, for its own lookups and the model's calls | The tool, its inputs, `ok`, `error`, or `waiting for a person`, the call ID, and the time taken |
 | `tool` | The server that ran it | The same call as the server saw it, `ok`, `refused`, or `failed`, the time taken, and the run and call ID that the caller sent |
-| `answer` | The agent and each subagent | The full text, or `empty`. `incomplete` when the planner had no checked answer |
+| `answer` | The agent | The full text, or `empty`. `incomplete` when there was no checked answer |
 | `proposal` | The approval code | The exact action, the agent's reason, and the version of the records |
 | `decision` | The approval code | The exact action, and `recorded`, `rejected`, or `refused` with the reason |
 
