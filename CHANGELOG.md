@@ -4,6 +4,11 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ## [Unreleased]
 
+### Fixed
+
+- A question spends less time in code: `outlook` plans one case instead of 14, and alternate lookups share one plan.
+- The audit log records the token count and model version of the final model call.
+
 ## [0.2.0] - 2026-12-31
 
 Stand-in business systems, approval, and an audit log, on invented data. The agent's list of coming stops is now the one that reading every supplier message gives: 84.8% recall on 10 held-out scenarios, against 74.6% for planning data alone. That figure comes from the code that writes the list. The agent as a whole was not run live on those scenarios in this form. See `docs/agent-comparison.md`.

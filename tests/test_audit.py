@@ -95,6 +95,12 @@ class LogTests(AgentCase):
 
 
 class AgentLogTests(AgentCase):
+    def test_the_final_model_call_is_logged_in_full(self):
+        self.run_agent([final("Chase it.")])
+        [event] = [e for e in self.log.events() if e["event"] == "model"]
+        self.assertEqual(event["details"]["tools_called"], ["Answer"])
+        self.assertTrue(event["details"]["usage"])
+
     def test_a_run_can_be_followed_from_question_to_answer(self):
         first = AIMessage(
             "",

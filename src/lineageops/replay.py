@@ -103,7 +103,12 @@ def apply_claims(
 
 
 def scores(
-    records: Records, model: Model, claims: list[Claim], day: date, horizon: int
+    records: Records,
+    model: Model,
+    claims: list[Claim],
+    day: date,
+    horizon: int,
+    levels: tuple = LEVELS,
 ) -> dict[Operation, tuple[date, float]]:
     """Need date and risk of each operation due in the next `horizon` days.
 
@@ -134,7 +139,7 @@ def scores(
     result: dict[Operation, tuple[date, float]] = {}
     last = day + timedelta(days=horizon)
     needs = demand(known, last)
-    for level in LEVELS:
+    for level in levels:
         shifted = []
         for item in supply:
             values = slips.get(item.order_id)

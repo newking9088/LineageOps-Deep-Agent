@@ -330,15 +330,20 @@ class AlternateOption:
     requires_approval: bool = True
 
 
-def alternate_options(records: Records, line: Line) -> list[AlternateOption]:
+def free_stock(records: Records) -> dict[tuple[str, str], int]:
+    """Stock of each part left after what every operation and reservation needs."""
+    left = plan(records, []).remaining_stock
+    return {(s.part_number, s.revision): s.quantity for s in left}
+
+
+def alternate_options(
+    records: Records, line: Line, free: dict | None = None
+) -> list[AlternateOption]:
     """Offer only free stock left after all base demand and reservations.
 
     Offers do not reserve stock; an approved action must replan all affected units.
     """
-    free = {
-        (s.part_number, s.revision): s.quantity
-        for s in plan(records, []).remaining_stock
-    }
+    free = free_stock(records) if free is None else free
     return [
         AlternateOption(
             a.alternate_number,

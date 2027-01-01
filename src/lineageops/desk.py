@@ -5,7 +5,9 @@ Nothing here changes a record or reads the answer key.
 """
 
 import hashlib
+import threading
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
@@ -20,6 +22,7 @@ from lineageops.planning import (
     Supply,
     alternate_options,
     changed_lines,
+    free_stock,
     plan,
     planned_supply,
 )
@@ -90,10 +93,29 @@ class Reader:
         self.day = day
         self.records = Records(**rows).as_of(day)
         self.orders = {o.order_id: o for o in self.records.orders}
+        self._made: dict = {}
+        self._lock = threading.RLock()
 
-    @cached_property
+    def __copy__(self):
+        """A copy may be given other records, so it works its plan out again."""
+        new = object.__new__(type(self))
+        new.__dict__.update(self.__dict__, _made={}, _lock=threading.RLock())
+        return new
+
+    def _once(self, name: str, make: Callable):
+        """Work something out once, even when many calls ask for it together."""
+        with self._lock:
+            if name not in self._made:
+                self._made[name] = make()
+            return self._made[name]
+
+    @property
     def plan(self) -> Plan:
-        return plan(self.records, self.supply)
+        return self._once("plan", lambda: plan(self.records, self.supply))
+
+    @property
+    def free_stock(self) -> dict:
+        return self._once("free stock", lambda: free_stock(self.records))
 
     @cached_property
     def supply(self) -> list[Supply]:
@@ -238,7 +260,10 @@ class PlanningDesk(Reader):
                     evidence="",
                 )
             )
-        scored = scores(self.records, self._model, stated, self.day, HORIZON_DAYS)
+        # Only risk 1 is reported, and that comes from the first level alone.
+        scored = scores(
+            self.records, self._model, stated, self.day, HORIZON_DAYS, levels=(0,)
+        )
         # Short even if every open delivery goes as well as any in the history.
         certain = sorted(
             (need, operation) for operation, (need, risk) in scored.items() if risk >= 1
@@ -485,7 +510,9 @@ class EngineeringDesk(Reader):
                 used[part] += action["quantity"]
         covered = line.key in _covered(done)
         offered = []
-        for x in [] if covered else alternate_options(self.records, line):
+        for x in (
+            [] if covered else alternate_options(self.records, line, self.free_stock)
+        ):
             spare = x.available_quantity - used[x.part_number, x.revision]
             if spare >= line.short_quantity:
                 offered.append(
@@ -519,11 +546,7 @@ class EngineeringDesk(Reader):
         ]
         if not listed:
             return {"why_none": "No alternate is approved for this part on this unit."}
-        # Stock left after what every operation already needs.
-        free = {
-            (s.part_number, s.revision): s.quantity
-            for s in plan(self.records, []).remaining_stock
-        }
+        free = self.free_stock
         return {
             "why_none": "Alternates are approved, but there is not enough spare stock.",
             "approved_without_enough_stock": [

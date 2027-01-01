@@ -20,7 +20,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.config import get_config
 from langgraph.errors import GraphBubbleUp, GraphInterrupt
 
@@ -213,7 +213,8 @@ class AuditTrail(AgentMiddleware):
                 attempts=getattr(error, "attempts", 1),
             )
             return
-        [reply] = response.result[-1:]
+        # A structured answer is followed by a tool message of its own.
+        reply = next(m for m in reversed(response.result) if isinstance(m, AIMessage))
         self._write(
             **event,
             outcome="ok",
