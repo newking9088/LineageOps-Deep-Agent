@@ -22,7 +22,7 @@ from lineageops.desk import NotFound, Reader, records_line
 from mcp_servers import database
 from mcp_servers.access import caller_id, may_use
 from mcp_servers.catalog import HOST, PORT
-from mcp_servers.database import scenario  # noqa: F401
+from mcp_servers.database import create, scenario  # noqa: F401
 
 # The MCP client imports `jsonschema` on the first tool call. That reads files, and
 # Studio stops a run that does so in its event loop. So it is imported above.

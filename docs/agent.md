@@ -1,6 +1,6 @@
 # The agent
 
-The agent is an early preview. It has not been compared with the [baselines](comparison.md), so nothing here shows that it gives better answers than they do.
+The agent is an early preview. In a [comparison of all four approaches](agent-comparison.md), it listed fewer coming stops than planning data alone, and it often ran out of output before answering.
 
 The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. If you ask it to act, it can propose a recovery action, which is recorded only [if a person approves it](approval.md).
 
@@ -57,4 +57,4 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 
 - The check matches values. It cannot tell whether a recommendation follows from them, or catch a quantity or a date in words written into it.
 - The checked answer has not been tried with a live model.
-- The agent has not been compared with the baselines.
+- The comparison scores a short list of coming stops. Explanations and recommendations are not scored.

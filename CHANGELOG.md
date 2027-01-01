@@ -6,6 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Added
 
+- A comparison of planning data, one extraction pass, one agent, and the planner with subagents, with failures, cost, and latency. Neither agent did better than planning data alone. See [the results](docs/agent-comparison.md).
 - An audit log of every question, model call, tool call, answer, and approval, with who asked and through which program. `python -m lineageops.audit` shows it.
 - The agent can propose using an alternate part or expediting an order. Nothing is recorded until a person with the right role approves it.
 - MCP servers for planning, engineering, and message data, in their own folder so that other programs can use them. Each one checks the person and the program on every call, and can read only its own tables and columns.

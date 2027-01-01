@@ -37,8 +37,7 @@ from lineageops.grounding import records, supported
 from lineageops.metrics import threshold_for
 from lineageops.planning import actual_supply, plan
 from lineageops.replay import Operation, scores
-from mcp_servers.common import open_desks
-from mcp_servers.database import create
+from mcp_servers.common import create, open_desks
 
 LISTED = 10
 SIGNAL = 0.7
@@ -298,6 +297,8 @@ def report(folder: Path, scenarios: dict) -> None:
         for p in sorted(folder.glob("*.json"))
         if p.name != "summary.json"
     ]
+    # A run over some seeds reports those seeds only.
+    listings = [x for x in listings if x.seed in scenarios]
     stops = {seed: true_stops(s) for seed, s in scenarios.items()}
     summary = {}
     for name in (*BASELINES, *AGENTS):
