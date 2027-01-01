@@ -25,4 +25,4 @@ Before the model's first turn, code calls the tools as the signed-in person: the
 - The lookups are logged like any call, and failed ones are listed in the answer.
 - Each question sends more text to the model at once.
 - The agent still reads messages only for orders behind shortages that the planning system shows, so this does not fix what it misses early.
-- The effect on results and cost has not been measured yet.
+- Measured afterward on the same seeds, the new agent listed 68.4% of coming stops, against 50.6% for one agent and 37.7% for the planner before. It cost less and failed less often. It still did not beat planning data alone, at 74.6%. See [the comparison](../agent-comparison.md#after-the-redesign).

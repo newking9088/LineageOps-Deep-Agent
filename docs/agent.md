@@ -1,6 +1,6 @@
 # The agent
 
-The agent is an early preview. In a [comparison of all four approaches](agent-comparison.md), it listed fewer coming stops than planning data alone, and it often ran out of output before answering.
+The agent is an early preview. In a [comparison](agent-comparison.md#after-the-redesign), it listed fewer coming stops than planning data alone.
 
 The agent answers questions such as "What should I chase first today?" from the planning records and supplier messages of one invented scenario. It looks things up and recommends. If you ask it to act, it can propose a recovery action, which is recorded only [if a person approves it](approval.md).
 
@@ -16,8 +16,6 @@ The agent answers questions such as "What should I chase first today?" from the 
 | The model | The same tools, `check_claim`, `what_if_arrival`, `propose_alternate`, `propose_expedite` |
 
 Dates, shortages, and effects on other units are calculated in code. `check_claim` accepts a claim only if the message's own words state its date and quantity. There are no subagents. [Decision record 0006](decisions/0006-gather-in-code.md) says why.
-
-The comparison above was run on the earlier design, with and without subagents. This design has not been measured against it.
 
 ## Limits enforced in code
 
@@ -59,5 +57,5 @@ Every question calls the paid API. With `LANGSMITH_TRACING=true`, each run is al
 ## Not built yet
 
 - The check matches values. It cannot tell whether a recommendation follows from them, or catch a quantity or a date in words written into it.
-- This design has not been tried with a live model.
+- The agent does not find stops that show only in messages about orders the planning system does not yet show as late.
 - The comparison scores a short list of coming stops. Explanations and recommendations are not scored.

@@ -4,7 +4,7 @@ Parts shortages are a critical problem in defense manufacturing. In February 202
 
 LineageOps is an early warning for parts shortages on an assembly line. It is meant to find the first operation a late part will block, show the evidence, propose a recovery action, and wait for a person to approve it. It is a personal project that runs on made-up data for a commercial product.
 
-The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), [claim extraction](docs/claims.md), a [comparison with and without messages](docs/comparison.md), the [MCP servers](docs/servers.md) that hold the data, and an early preview of an [agent](docs/agent.md) that acts only with [a person's approval](docs/approval.md) are built. In a [comparison of all four approaches](docs/agent-comparison.md), neither agent did better than planning data alone. The [open issues](../../issues) list the rest of the plan.
+The [data generator](docs/data.md), the [shortage calculation](docs/planning.md), the [arrival forecast](docs/forecast.md), [claim extraction](docs/claims.md), a [comparison with and without messages](docs/comparison.md), the [MCP servers](docs/servers.md) that hold the data, and an early preview of an [agent](docs/agent.md) that acts only with [a person's approval](docs/approval.md) are built. In a [comparison](docs/agent-comparison.md), the agent did not do better than planning data alone. The [open issues](../../issues) list the rest of the plan.
 
 ## The problem
 

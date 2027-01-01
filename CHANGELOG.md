@@ -6,7 +6,7 @@ Changes you would notice as someone who runs this project. The format follows [K
 
 ### Changed
 
-- The agent has no subagents. Code looks up the shortages, orders, messages, and alternates first, and one model reads them and explains. This has not been measured with a live model.
+- The agent has no subagents. Code looks up the shortages, orders, messages, and alternates first, and one model reads them and explains. In the comparison it listed more coming stops than before, at lower cost, and still fewer than planning data alone.
 
 ### Added
 

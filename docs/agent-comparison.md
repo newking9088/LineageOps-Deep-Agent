@@ -1,6 +1,6 @@
 # Comparing all four approaches
 
-Neither agent did better than planning data alone, and the planner with subagents did worst. The extraction pass did best. These results come from invented data, one model (`gpt-6-luna`), and 40 questions.
+Neither of the first two agents did better than planning data alone, and the planner with subagents did worst. The extraction pass did best. A [redesigned agent](#after-the-redesign) did much better than both, and still did not beat planning data. These results come from invented data, one model (`gpt-6-luna`), and 40 questions.
 
 The protocol was fixed in [decision record 0005](decisions/0005-agent-comparison.md) before the held-out run. Each approach lists up to 10 operations that it expects to stop within 60 days.
 
@@ -40,6 +40,28 @@ This view was chosen after the results were seen. It compares the baselines with
 | Planner with subagents, second | 14 | 92.9% | 96.4% | 96.4% |
 
 Failed runs do not explain the whole gap. When the agents answered, they still listed fewer of the coming stops than a ranking in code.
+
+## After the redesign
+
+[Decision record 0006](decisions/0006-gather-in-code.md) removed the subagents and moved the fixed lookups into code. The new agent was run on the same seeds, days, and thresholds, with two trials. The baselines gave the same lists as before.
+
+| Measure | One agent, before | Planner with subagents, before | Redesigned agent | Planning data | Extraction pass |
+|---|---|---|---|---|---|
+| Recall | 50.6% | 37.7% | 68.4% (71.6, 65.0) | 74.6% | 84.8% |
+| Precision | 99.5% | 98.7% | 99.1% | 98.0% | 98.2% |
+| Top-priority accuracy | 53.8% | 41.3% | 68.8% (70.0, 67.5) | 75.0% | 85.0% |
+| Missed stops | 90.4% | 92.8% | 87.0% | 85.8% | 83.9% |
+| Lead days | 4.4 | 4.1 | 4.5 | 4.4 | 9.6 |
+| Runs with no answer | 16 of 80 | 27 of 80 | 2 of 80 | 0 of 40 | 0 of 40 |
+| Supported findings | 85.6% | 81.6% | 91.1% | Not applicable | Not applicable |
+| Seconds per list, mean of each trial | 32, 53 | 54, 79 | 30, 30 | Under 2 | Under 2 |
+| Estimated model cost per list | $0.006 | $0.009 | $0.004 | $0 | $0.009 |
+
+- **Early stops are still missed.** The agent listed nothing in any run on the first sampled day. Code looks up messages only for orders behind shortages that the planning system shows.
+- **On answered, later-day questions** the agent's recall was 94.0% and 91.4% in the two trials, against 97.9% to 98.0% for both baselines. This view was chosen after the results were seen.
+- **The seeds were not fresh.** The redesign was decided after seeing results on seeds 301 to 310, so these figures may flatter it.
+
+The 80 runs cost about $0.31.
 
 ## What this does not show
 
