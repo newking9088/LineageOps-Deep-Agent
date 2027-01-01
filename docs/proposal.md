@@ -46,7 +46,7 @@ It could succeed because the arithmetic is well defined and the open part, readi
 
 ## How much will it cost?
 
-The cost is model API spend. Building and testing `v0.1.0` has used about $2.50, estimated from token counts and list prices. Each run records its spend, a configured cap limits it, and each release reports the total.
+The cost is model API spend. Building and testing `v0.1.0` used about $2.50, and the total through `v0.2.0` is about $4.90, both estimated from token counts and list prices. Each run records its spend, a configured cap limits it, and each release reports the total.
 
 ## How long will it take?
 
